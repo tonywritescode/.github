@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -16,6 +17,10 @@ HIVE_REVIEW_URL = os.environ.get(
     "HIVE_REVIEW_CONTEXT_URL", "https://hive.tony.codes/api/review-context"
 )
 HIVE_BUDGET = 60_000
+# Hive indexes the PR head after the push; this job can ask first. While Hive reports
+# the head as still indexing, wait for it this many times before using the base graph.
+HIVE_INDEXING_WAITS = int(os.environ.get("HIVE_INDEXING_WAITS", "6"))
+HIVE_INDEXING_WAIT_SECS = int(os.environ.get("HIVE_INDEXING_WAIT_SECS", "15"))
 
 SYSTEM = """You are a meticulous code reviewer for a Tony Codes production repository.
 Review the provided unified diff. Prefer correctness and security over style.
@@ -126,6 +131,16 @@ def fetch_hive_context(
         }
         try:
             context = _http_json(HIVE_REVIEW_URL, key, body, timeout=30)
+            for _ in range(HIVE_INDEXING_WAITS):
+                if (context.get("head_index") or {}).get("status") != "indexing":
+                    break
+                print(
+                    f"Hive: head {head_revision[:12]} is still indexing; "
+                    f"waiting {HIVE_INDEXING_WAIT_SECS}s",
+                    flush=True,
+                )
+                time.sleep(HIVE_INDEXING_WAIT_SECS)
+                context = _http_json(HIVE_REVIEW_URL, key, body, timeout=30)
         except urllib.error.HTTPError as exc:
             last_exc = exc
             # 404 = not indexed under this owner/name; try next candidate.
@@ -152,6 +167,8 @@ def fetch_hive_context(
                 bool(context.get("exact_revision")),
                 " index_status=",
                 context.get("index_status"),
+                " head_index=",
+                (context.get("head_index") or {}).get("status"),
                 sep="",
                 flush=True,
             )
