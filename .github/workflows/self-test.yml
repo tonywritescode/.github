@@ -1,0 +1,70 @@
+# Checks this repo's own workflows, actions and scripts. This repo is public, so it
+# runs only on GitHub-hosted runners (the self-hosted pool does not serve public repos).
+name: Self-test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: actionlint and shellcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pinned actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/actionlint"
+          mkdir -p "${dir}"
+          cd "${dir}"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --max-time 120 -o "${archive}" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" actionlint
+          echo "${dir}" >> "${GITHUB_PATH}"
+      - name: actionlint
+        # actionlint 1.7.12 predates concurrency.queue and job.workflow_repository /
+        # job.workflow_sha, which cursor-agent-dispatch.yml uses. Ignore only those.
+        run: |
+          actionlint -shellcheck=shellcheck \
+            -ignore 'unexpected key "queue" for "concurrency" section' \
+            -ignore 'property "workflow_(repository|sha)" is not defined'
+      - name: shellcheck
+        run: shellcheck actions/*/*.sh
+      - name: Every action reference is pinned to a full commit SHA
+        run: |
+          set -euo pipefail
+          if grep -rnE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*[A-Za-z0-9_.-]+/[^@[:space:]]+@' \
+              .github/workflows actions examples \
+            | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'; then
+            echo "::error::pin the references above to a full commit SHA (# vX.Y.Z comment)"
+            exit 1
+          fi
+
+  test:
+    name: Script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: cursor-dispatch
+        run: node --test scripts/cursor-dispatch.test.mjs
+      - name: npm-ci action
+        run: bash actions/npm-ci/test.sh
