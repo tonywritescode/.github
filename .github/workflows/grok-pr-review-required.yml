@@ -26,8 +26,11 @@ jobs:
   grok-review:
     uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
     with:
-      # '' is falsy in expressions, so test for public first: public repos get
-      # "ubuntu-latest"; private repos pass '' and take the reusable default.
+      # runs_on is JSON: the reusable workflow does runs-on: fromJSON(inputs.runs_on),
+      # so a single label must keep its double quotes ('"ubuntu-latest"' parses to
+      # the string ubuntu-latest). '' is falsy in expressions, so test for public
+      # first: public repos get "ubuntu-latest"; private repos pass '' and take the
+      # reusable default (vars.RUNS_ON).
       runs_on: ${{ !github.event.repository.private && '"ubuntu-latest"' || '' }}
     secrets:
       XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
