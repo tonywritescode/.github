@@ -34,9 +34,6 @@ jobs:
   grok-review:
     uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
     secrets: inherit
-    with:
-      # Fork PRs: prefer ubuntu. Same-repo: Mac self-hosted.
-      runs_on: ${{ github.event.pull_request.head.repo.full_name == github.repository && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"' }}
 ```
 
 See `examples/grok-pr-review.yml` for a ready-to-copy file.
@@ -72,7 +69,7 @@ secrets:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `runs_on` | `["self-hosted","tony-mac"]` | JSON `runs-on` value |
+| `runs_on` | _(empty)_ | JSON `runs-on` value; see [Runners](#runners) |
 | `scripts_ref` | `main` | Ref of this repo for the Python review scripts |
 | `hive_repository` | _(empty)_ | Hive scope override when GitHub owner ≠ indexed owner (e.g. `tonycodes/gitdocs`) |
 
@@ -110,6 +107,56 @@ jobs:
 ```
 
 **Inputs:** `runs_on`, `node_version`, `has_prisma`, `has_client`, `has_mcp`
+
+Installs use [`actions/npm-ci`](#actionsnpm-ci--npm-ci-with-reuse-on-self-hosted-runners):
+on a self-hosted runner, a job reuses that runner's last `node_modules` when nothing
+changed, instead of a fresh `npm ci`.
+
+## Runners
+
+Every reusable workflow takes `runs_on` (JSON). Left empty, it resolves to:
+
+- `vars.RUNS_ON` (org variable, the Mac pool `["self-hosted","tony-mac"]`) for pushes,
+  dispatches and pull requests from this repository's own branches;
+- `"ubuntu-latest"` for pull requests from forks, which must never reach the
+  self-hosted runners. The org's runner group also refuses public repositories.
+
+So callers normally pass nothing. Pass `runs_on` only to override, for example
+`'"ubuntu-latest"'`.
+
+## Pinning
+
+The org requires every action to be pinned to a full commit SHA with a version
+comment (`uses: actions/checkout@<sha> # v4.4.0`); `self-test.yml` enforces it
+here. Reusable workflows are exempt from that rule, so callers use
+`tonywritescode/.github/.github/workflows/<name>.yml@main` and pick up changes
+centrally. The composite action below is an action, so pin it by SHA.
+
+## `actions/npm-ci` — npm ci with reuse on self-hosted runners
+
+```yaml
+steps:
+  - uses: tonywritescode/.github/actions/npm-ci@<sha> # main
+    with:
+      mode: set-aside        # before actions/checkout
+      directories: . client
+  - uses: actions/checkout@<sha> # v4.4.0
+  - uses: actions/setup-node@<sha> # v4.4.0
+  - uses: tonywritescode/.github/actions/npm-ci@<sha> # main
+    with:
+      mode: install          # once per package directory
+      directory: client
+      args: --no-audit --no-fund
+```
+
+- `set-aside` moves `node_modules` out of the workspace before checkout, whose
+  `git clean` otherwise spends ~20 s deleting it.
+- `install` moves it back (an instant rename) when the lockfile, `package.json`,
+  arguments, Node/npm versions and platform match; otherwise runs `npm ci`.
+- Reuse is per repository and per runner. GitHub-hosted runners, and jobs with
+  `NPM_CI_NO_REUSE=1`, always run the plain `npm ci`.
+- Trust: a later job reuses what an earlier job on the same runner left. Use it only
+  on runners that run trusted code (no fork PRs).
 
 `setup-node` enables Actions `cache: npm` only on GitHub-hosted runners. Self-hosted
 (Mac) skips it — that cache path often downloads ~2GB then fails auth mid-restore.

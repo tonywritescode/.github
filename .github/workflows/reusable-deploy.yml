@@ -21,9 +21,9 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON): "ubuntu-latest" or ["self-hosted"]'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
-        default: '["self-hosted"]'
+        default: ''
       node_version:
         description: 'Node.js version'
         type: string
@@ -91,7 +91,7 @@ on:
 jobs:
   deploy:
     name: Deploy to Production
-    runs-on: ${{ fromJson(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     concurrency:
       group: deploy-${{ inputs.vps_host }}
       cancel-in-progress: false

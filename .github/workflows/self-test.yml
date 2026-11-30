@@ -43,12 +43,14 @@ jobs:
             -ignore 'property "workflow_(repository|sha)" is not defined'
       - name: shellcheck
         run: shellcheck actions/*/*.sh
+      # Reusable workflows are exempt from the org's SHA-pinning rule; actions are not.
       - name: Every action reference is pinned to a full commit SHA
         run: |
           set -euo pipefail
           if grep -rnE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*[A-Za-z0-9_.-]+/[^@[:space:]]+@' \
               .github/workflows actions examples \
-            | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'; then
+            | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' \
+            | grep -vE 'uses:[[:space:]]*[^@[:space:]]+/\.github/workflows/[^@[:space:]]+\.ya?ml@'; then
             echo "::error::pin the references above to a full commit SHA (# vX.Y.Z comment)"
             exit 1
           fi
