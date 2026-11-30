@@ -1,0 +1,120 @@
+name: Python CI
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version passed to actions/setup-python. Example 3.13 or 3.13.1.
+        required: false
+        type: string
+        default: "3.13"
+      install-command:
+        description: Shell command that installs dependencies in working-directory. Empty skips install.
+        required: false
+        type: string
+        default: python -m pip install -r requirements.txt
+      test-command:
+        description: Shell command that runs tests in working-directory.
+        required: false
+        type: string
+        default: python -m pytest
+      working-directory:
+        description: Repository-relative directory that contains the Python project.
+        required: false
+        type: string
+        default: .
+      runs_on:
+        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  test:
+    name: Test
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs
+        id: prep
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+          PYTHON_VERSION: ${{ inputs.python-version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$WORKING_DIRECTORY" =~ ^[A-Za-z0-9._/-]+$ || "$WORKING_DIRECTORY" == /* || "$WORKING_DIRECTORY" == *..* || "$WORKING_DIRECTORY" == ".git" || "$WORKING_DIRECTORY" == .git/* ]]; then
+            echo "::error::working-directory must be a relative path inside the repository"
+            exit 1
+          fi
+          if [[ ! -d "$WORKING_DIRECTORY" ]]; then
+            echo "::error::working-directory does not exist: ${WORKING_DIRECTORY}"
+            exit 1
+          fi
+          if [[ -z "${TEST_COMMAND//[[:space:]]/}" ]]; then
+            echo "::error::test-command is empty"
+            exit 1
+          fi
+          if [[ -z "${PYTHON_VERSION//[[:space:]]/}" ]]; then
+            echo "::error::python-version is empty"
+            exit 1
+          fi
+          cache_version="$(printf '%s' "$PYTHON_VERSION" | tr -c 'A-Za-z0-9._-' '-')"
+          cache_version="${cache_version:0:80}"
+          if [[ -z "$cache_version" ]]; then
+            echo "::error::python-version has no usable characters"
+            exit 1
+          fi
+          echo "cache_version=${cache_version}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Prepare cache directories
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.cache/pip" "${HOME}/.cache/pypoetry" "${HOME}/.cache/uv" "${HOME}/.cache/pipenv"
+
+      - name: Cache dependency downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/pypoetry
+            ~/.cache/uv
+            ~/.cache/pipenv
+          key: python-${{ runner.os }}-${{ runner.arch }}-${{ steps.prep.outputs.cache_version }}-${{ hashFiles(format('{0}/requirements*.txt', inputs.working-directory), format('{0}/constraints*.txt', inputs.working-directory), format('{0}/pyproject.toml', inputs.working-directory), format('{0}/poetry.lock', inputs.working-directory), format('{0}/Pipfile.lock', inputs.working-directory), format('{0}/uv.lock', inputs.working-directory), format('{0}/pdm.lock', inputs.working-directory)) }}
+          restore-keys: |
+            python-${{ runner.os }}-${{ runner.arch }}-${{ steps.prep.outputs.cache_version }}-
+
+      - name: Install dependencies
+        if: success() && inputs.install-command != ''
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${INSTALL_COMMAND//[[:space:]]/}" ]]; then
+            echo "install-command is empty; skipping"
+            exit 0
+          fi
+          bash -euo pipefail -c "$INSTALL_COMMAND"
+
+      - name: Test
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$TEST_COMMAND"

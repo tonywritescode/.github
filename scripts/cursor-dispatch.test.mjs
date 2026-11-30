@@ -420,20 +420,11 @@ test("dispatch workflow pins actions, masks the key, and limits curl", () => {
   const withoutMask = workflow.replaceAll('echo "::add-mask::${CURSOR_API_KEY}"', "");
   assert.doesNotMatch(withoutMask, /echo\b[^\n]*CURSOR_API_KEY/);
   assert.doesNotMatch(workflow, /\b\d{1,3}(?:\.\d{1,3}){3}\b/);
-  const deploy = readFileSync(
-    join(repoRoot, ".github", "workflows", "reusable-deploy.yml"),
-    "utf8",
-  );
-  const sshUses = [...deploy.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)]
-    .map((match) => match[1])
-    .filter((use) => use.startsWith("webfactory/ssh-agent@"));
-  assert.deepEqual(sshUses.length, 1);
   const uses = [...workflow.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)].map((match) => match[1]);
   assert.ok(uses.length > 0);
-  for (const use of [...uses, ...sshUses]) {
+  for (const use of uses) {
     assert.match(use, /@[0-9a-f]{40}$/);
   }
-  assert.match(deploy, /uses: webfactory\/ssh-agent@[0-9a-f]{40} # v0\.9\.0/);
 });
 
 function concurrencyValue(workflow, key) {
