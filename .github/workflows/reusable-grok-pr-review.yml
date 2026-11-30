@@ -138,14 +138,17 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HIVE_REPOSITORY: ${{ inputs.hive_repository }}
         run: |
           set -euo pipefail
-          HIVE_REPO_ARGS=()
-          if [ -n "${{ inputs.hive_repository }}" ]; then
-            HIVE_REPO_ARGS=(--hive-repo "${{ inputs.hive_repository }}")
+          # macOS's bash 3.2 treats "${a[@]}" of an empty array as unbound under
+          # set -u, so build the optional flag without an array.
+          set -- --diff /tmp/pr-prompt.diff
+          if [ -n "${HIVE_REPOSITORY}" ]; then
+            set -- "$@" --hive-repo "${HIVE_REPOSITORY}"
           fi
           python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review.py \
-            --diff /tmp/pr-prompt.diff \
+            "$@" \
             --changed-files /tmp/changed-files.txt \
             --title "$PR_TITLE" \
             --body "$PR_BODY" \
@@ -153,7 +156,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
-            "${HIVE_REPO_ARGS[@]}" \
             --out /tmp/grok-review.json
 
       - name: Publish review and gate
