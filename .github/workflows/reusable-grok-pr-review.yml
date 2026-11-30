@@ -56,6 +56,8 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  # Read earlier runs of this workflow and their result artifact (skip unchanged).
+  actions: read
 
 jobs:
   grok-review:
@@ -133,8 +135,25 @@ jobs:
           print(f'diff_bytes={len(raw)} prompt_bytes={len(out)} files={len(files)}')
           PY
 
-      - name: Ask Grok (with Hive context)
+      - name: Reuse the last review of the same changes
+        id: reuse
         if: steps.key.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          MODEL: ${{ vars.GROK_REVIEW_MODEL || 'grok-4-fast-reasoning' }}
+        # Merging the base branch in, an empty commit or a rebase leaves the PR's own
+        # changes as they were. When they match the last review's, reuse its result.
+        run: |
+          set -euo pipefail
+          python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review_reuse.py decide \
+            --diff "$RUNNER_TEMP/pr.diff" --model "$MODEL" \
+            --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --branch "$HEAD_REF" \
+            --run-id "$GITHUB_RUN_ID" --out-dir "$RUNNER_TEMP"
+
+      - name: Ask Grok (with Hive context)
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
         env:
           XAI_API_KEY: ${{ steps.key.outputs.xai_key }}
           HIVE_API_KEY: ${{ steps.key.outputs.hive_key }}
@@ -165,8 +184,25 @@ jobs:
             --head-sha "$HEAD_SHA" \
             --out "$RUNNER_TEMP/grok-review.json"
 
+      - name: Record the result for the next push
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
+        run: |
+          set -euo pipefail
+          python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review_reuse.py record \
+            --seed "$RUNNER_TEMP/result-seed.json" --review "$RUNNER_TEMP/grok-review.json" \
+            --out "$RUNNER_TEMP/grok-review-result/result.json"
+
+      - name: Upload the result
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: grok-review-result
+          path: ${{ runner.temp }}/grok-review-result/result.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish review and gate
-        if: steps.key.outputs.skip != 'true'
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -178,3 +214,17 @@ jobs:
             --pr "$PR_NUMBER" \
             --head-sha "$HEAD_SHA" \
             --review "$RUNNER_TEMP/grok-review.json"
+
+      - name: Gate on the reused review
+        if: steps.reuse.outputs.reuse == 'true'
+        env:
+          PRIOR_BUGS: ${{ steps.reuse.outputs.prior_bugs }}
+          PRIOR_RUN: ${{ steps.reuse.outputs.prior_run }}
+        run: |
+          set -euo pipefail
+          echo "The PR's own changes are unchanged since ${PRIOR_RUN}; reused that review (bugs=${PRIOR_BUGS})." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${PRIOR_BUGS}" != "0" ]; then
+            echo "::error::The last review of these same changes reported ${PRIOR_BUGS} bug(s): ${PRIOR_RUN}"
+            exit 1
+          fi

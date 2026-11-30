@@ -12,6 +12,15 @@ repository's default branch. Repositories need no caller of their own; the per-r
 caller below is only for a repository outside that ruleset. To switch the gate off in
 one repository, set its Actions variable `GROK_PR_REVIEW_ENABLED=false`.
 
+**Unchanged PRs are not reviewed twice.** Before calling Grok, the job fingerprints
+the PR's own changes (added and removed lines and file names; not line numbers,
+blob ids or context). If the last review of this PR, recorded in the
+`grok-review-result` artifact of an earlier run of the same workflow, has the same
+fingerprint, the job reuses its result: pass when it was clean, fail with a link
+when it reported bugs. Merging the base branch in, an empty commit or a rebase
+therefore costs no xAI call. **Re-run** the check to make Grok look again (any run
+attempt after the first is always a fresh review).
+
 1. Fetches bounded graph context from `https://hive.tony.codes/api/review-context`
 2. Sends that JSON + the PR diff to Grok
 3. Posts a PR COMMENT review

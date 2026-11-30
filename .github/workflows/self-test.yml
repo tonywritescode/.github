@@ -72,3 +72,5 @@ jobs:
         run: node --test scripts/cursor-dispatch.test.mjs
       - name: npm-ci action
         run: bash actions/npm-ci/test.sh
+      - name: Grok review reuse
+        run: python3 -m unittest discover -s scripts/grok-pr-review -p 'test_*.py' -v
