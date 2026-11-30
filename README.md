@@ -136,13 +136,13 @@ centrally. The composite action below is an action, so pin it by SHA.
 
 ```yaml
 steps:
-  - uses: tonywritescode/.github/actions/npm-ci@<sha> # main
+  - uses: tonywritescode/.github/actions/npm-ci@<sha> # v1.0.0
     with:
       mode: set-aside        # before actions/checkout
       directories: . client
   - uses: actions/checkout@<sha> # v4.4.0
   - uses: actions/setup-node@<sha> # v4.4.0
-  - uses: tonywritescode/.github/actions/npm-ci@<sha> # main
+  - uses: tonywritescode/.github/actions/npm-ci@<sha> # v1.0.0
     with:
       mode: install          # once per package directory
       directory: client

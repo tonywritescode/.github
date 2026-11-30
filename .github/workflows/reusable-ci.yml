@@ -48,7 +48,7 @@ jobs:
     name: Typecheck & Lint
     runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     steps:
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: set-aside
           directories: .
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: install
       - if: ${{ inputs.has_prisma }}
@@ -70,7 +70,7 @@ jobs:
     name: Server Tests
     runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     steps:
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: set-aside
           directories: .
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: install
       - if: ${{ inputs.has_prisma }}
@@ -93,7 +93,7 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: set-aside
           directories: client
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # main
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: install
           directory: client
