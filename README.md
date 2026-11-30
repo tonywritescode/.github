@@ -161,24 +161,6 @@ steps:
 `setup-node` enables Actions `cache: npm` only on GitHub-hosted runners. Self-hosted
 (Mac) skips it — that cache path often downloads ~2GB then fails auth mid-restore.
 
-### `reusable-deploy.yml` — Production Deploy
-
-Builds Docker image on VPS and deploys via Docker Swarm.
-
-```yaml
-# .github/workflows/deploy.yml (partial)
-jobs:
-  deploy:
-    uses: tonywritescode/.github/.github/workflows/reusable-deploy.yml@main
-    with:
-      app_name: my-app
-      prod_domain: my-app.com
-      migration_command: 'npx prisma migrate deploy'
-    secrets: inherit
-```
-
-**Inputs:** `app_name`, `prod_domain`, `vps_host`, `network`, `migration_command`, `seed_command`, `worker_name`, `worker_command`, `vite_env_from_swarm`, `build_args`, `post_deploy_script`, `health_endpoint`, `docker_volumes`
-
 ### `cursor-agent-dispatch.yml` — Cursor cloud agent
 
 Launches a Cursor cloud agent for `issues` opened and for pull requests that are opened as non-drafts or marked ready for review, so calling repositories do not need a polling agent. The workflow is `workflow_call` and reads `github.event` from the caller. Optional input `max_launches_per_hour` defaults to 5.
@@ -235,3 +217,185 @@ jobs:
 2. Add `.releaserc.json` (copy `releaserc-template.json`)
 3. Add `semantic-release` to devDependencies: `npm i -D semantic-release`
 4. Use conventional commits: `feat:`, `fix:`, `BREAKING CHANGE:`
+
+## Dokku deploy, Node CI and Python CI
+
+Moved here from the retired `tonywritescode/ci-templates`. `runs_on` follows [Runners](#runners).
+
+Shared reusable GitHub Actions workflows for private repositories under [tonywritescode](https://github.com/tonywritescode). Web apps deploy to Dokku.
+
+| Workflow | Purpose |
+| --- | --- |
+| [`reusable-dokku-deploy.yml`](.github/workflows/reusable-dokku-deploy.yml) | Push the exact commit being built to a Dokku app over SSH |
+| [`reusable-node-ci.yml`](.github/workflows/reusable-node-ci.yml) | Install and test a Node project |
+| [`reusable-python-ci.yml`](.github/workflows/reusable-python-ci.yml) | Install and test a Python project |
+
+### Who can call them
+
+These workflows are `workflow_call` only. This repository is public, so any repository can read them, but the org's self-hosted runners only serve private repositories.
+
+Callers use:
+
+```yaml
+uses: tonywritescode/.github/.github/workflows/reusable-dokku-deploy.yml@main
+```
+
+Pin `@main` to a commit SHA or tag when a caller should stay on a reviewed revision of these workflows. The examples below track `main`.
+
+The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. Put this on the caller so CI can save caches and the deploy job cannot write to GitHub:
+
+```yaml
+permissions:
+  contents: read
+  actions: write
+```
+
+`actions: write` is what stores the dependency cache. The deploy workflow itself asks only for `contents: read`.
+
+### Secrets
+
+Set these on **each app repository**, or on that repository's `production` environment. Do not store them in this repository.
+
+| Secret | What it is |
+| --- | --- |
+| `DOKKU_SSH_KEY` | Private half of that app's deploy key. Ed25519, no passphrase. |
+| `DOKKU_KNOWN_HOSTS` | The Dokku server's host key, in `known_hosts` format, after you have checked the fingerprint on the server. |
+
+The deploy job always uses `StrictHostKeyChecking=yes`, a `known_hosts` file containing only that pin, and an empty global known-hosts file. A missing or mismatched pin fails the job before any push.
+
+Capture a candidate pin with `ssh-keyscan -p 22 dokku.example.com`. On the server, compare it to `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, then store the matching line. For port 22 the line is `dokku.example.com ssh-ed25519 AAAA...`. For any other port it is `[dokku.example.com]:2222 ssh-ed25519 AAAA...`. When the server rotates its host key, deploys fail until you update the secret.
+
+Pass the secrets by name. Environment secrets are visible to this job because the reusable workflow sets `environment` (see below); the caller still has to pass them:
+
+```yaml
+secrets:
+  DOKKU_SSH_KEY: ${{ secrets.DOKKU_SSH_KEY }}
+  DOKKU_KNOWN_HOSTS: ${{ secrets.DOKKU_KNOWN_HOSTS }}
+```
+
+### One deploy key per app
+
+Create a new keypair for every Dokku app. Do not copy `DOKKU_SSH_KEY` from one repository to another.
+
+```bash
+ssh-keygen -t ed25519 -C "myapp-github-actions" -f ./myapp-github-actions -N ""
+cat ./myapp-github-actions.pub | ssh root@dokku.example.com dokku ssh-keys:add myapp-github-actions
+```
+
+Store the private file as `DOKKU_SSH_KEY` only in that app's repository. Revoke it with `dokku ssh-keys:remove myapp-github-actions`.
+
+Dokku's `ssh-keys` list is host-wide: any accepted key can push every app on that host. A separate key per app is what makes revocation stop at one app. Name the key after the app so the list shows which repository it belongs to.
+
+### Deploy
+
+`dokku-deploy.yml` checks out the caller commit with full history (`fetch-depth: 0`; Dokku does not build from a shallow clone), loads the deploy key into `ssh-agent`, and runs `git push dokku <sha>:refs/heads/main`. It does not use `dokku git:sync`.
+
+The Dokku deploy branch has to be `main`, or unset so this first push of `main` becomes the deploy branch. If the app or the global default is something else (older hosts default to `master`), the job fails before the push and prints `dokku git:set <app> deploy-branch main`. A push that Dokku accepts without building also fails the job.
+
+A fast-forward push is preferred. If the dokku remote rejects the update as non-fast-forward, the job retries with `git push --force` **to the `dokku` remote only**, and only after the remote URL still matches `ssh://<user>@<host>:<port>/<app>`. It never force-pushes `origin`.
+
+Deploys of the same host and app share the concurrency group `dokku-deploy-<host>-<app>`. A deploy that is already pushing keeps running. A newer waiting deploy replaces an older one that has not started.
+
+### Inputs
+
+| Input | Required | Default | |
+| --- | --- | --- | --- |
+| `app` | yes | | Dokku app name |
+| `dokku_host` | yes | | Hostname or IPv4 address |
+| `ssh_user` | no | `dokku` | SSH user |
+| `ssh_port` | no | `22` | SSH port |
+| `health_url` | no | empty | URL that must return HTTP 200 |
+| `environment` | no | `production` | GitHub environment name on the **caller** |
+| `runs_on` | no | `"ubuntu-latest"` | JSON runner label, e.g. `["self-hosted","tony-mac"]` |
+
+The caller job that `uses:` this workflow cannot set `environment:` itself. The input is applied on the deploy job here, so required reviewers on the caller's `production` environment pause the deploy until someone approves it. Put the two secrets on that environment when they should exist only for production.
+
+### Health check
+
+After a successful push, a non-empty `health_url` is requested up to 30 times, 5 seconds apart. Each request allows 10 seconds. Only HTTP 200 counts. Redirects are not followed, and the URL cannot carry credentials. The URL is fetched from a GitHub-hosted runner, so it has to be reachable from there. Omit `health_url` when there is nothing public to check.
+
+A failed check fails the job. The new release stays in place. The job does not run a rebuild. The job summary names the app, the SHA, and the health result, and on failure it prints rollback commands:
+
+```bash
+ssh -p 22 dokku@dokku.example.com releases myapp
+git push ssh://dokku@dokku.example.com:22/myapp <previous-sha>:refs/heads/main
+```
+
+Dokku keeps the previous image and has no `ps:rollback` command. Re-running the failed job pushes the same SHA again; roll back by pushing the previous good SHA. If this host has no `releases` command, that second command is the rollback.
+
+### Node CI
+
+`node-ci.yml` checks out the caller, sets up Node, caches npm / Yarn / pnpm download directories, then runs the install and test commands in `working-directory`. The cache does not include `node_modules`.
+
+| Input | Default |
+| --- | --- |
+| `node-version` | `24` |
+| `install-command` | `npm ci` |
+| `test-command` | `npm test` |
+| `working-directory` | `.` |
+| `runs_on` | `"ubuntu-latest"` |
+
+`npm ci` needs `package-lock.json`. For other package managers, override the install command, for example `pnpm install --frozen-lockfile` or `yarn install --frozen-lockfile`. The commands are shell, and they come from the caller workflow file. An empty `install-command` skips install. `working-directory` must stay inside the repository.
+
+Cache hits need the caller to grant `actions: write`. A read-only token still runs the tests; it does not save a new cache entry.
+
+### Python CI
+
+`python-ci.yml` is the same shape for Python. The cache covers the pip, Poetry, uv, and pipenv download directories, not virtualenvs.
+
+| Input | Default |
+| --- | --- |
+| `python-version` | `3.13` |
+| `install-command` | `python -m pip install -r requirements.txt` |
+| `test-command` | `python -m pytest` |
+| `working-directory` | `.` |
+| `runs_on` | `"ubuntu-latest"` |
+
+Point `install-command` at the project's real installer (`python -m pip install -e ".[dev]"`, `poetry install`, `uv sync`) and include the test runner in that install. `test-command` defaults to pytest.
+
+### Example caller
+
+Run CI on pull requests and again on the push to `main`. The deploy job `needs` that CI job, so it runs only after tests pass on the commit that is about to ship. A CI job that exists only on `pull_request` is skipped on the main push, and a skipped job does not satisfy `needs`.
+
+```yaml
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  ci:
+    uses: tonywritescode/.github/.github/workflows/reusable-node-ci.yml@main
+    with:
+      node-version: "24"
+      install-command: npm ci
+      test-command: npm test
+      working-directory: .
+
+  deploy:
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: tonywritescode/.github/.github/workflows/reusable-dokku-deploy.yml@main
+    with:
+      app: myapp
+      dokku_host: dokku.example.com
+      ssh_user: dokku
+      ssh_port: 22
+      health_url: https://myapp.example.com/health
+      environment: production
+    secrets:
+      DOKKU_SSH_KEY: ${{ secrets.DOKKU_SSH_KEY }}
+      DOKKU_KNOWN_HOSTS: ${{ secrets.DOKKU_KNOWN_HOSTS }}
+```
+
+`runs_on` is optional in every workflow. It is a JSON value passed to `fromJSON()` for the job's `runs-on`, so a single label needs quotes (`'"ubuntu-latest"'`) and a self-hosted runner takes an array (`'["self-hosted","tony-mac"]'`). Leave it out to stay on `ubuntu-latest`.
+
+Swap `node-ci.yml` for `python-ci.yml` and set `python-version`, `install-command`, and `test-command` for a Python app. A monorepo can call either workflow more than once with a different `working-directory`.
+
+In the caller repository, create a `production` environment and add required reviewers when a person should approve the deploy. That approval is the environment protection rule; this repository does not bypass it.
