@@ -133,6 +133,7 @@ jobs:
           XAI_API_KEY: ${{ steps.key.outputs.xai_key }}
           HIVE_API_KEY: ${{ steps.key.outputs.hive_key }}
           GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE: ${{ vars.GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE }}
+          GROK_REVIEW_MODEL: ${{ vars.GROK_REVIEW_MODEL }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_URL: ${{ github.event.pull_request.html_url }}
