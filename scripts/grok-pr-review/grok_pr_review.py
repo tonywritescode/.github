@@ -11,7 +11,8 @@ import time
 import urllib.error
 import urllib.request
 
-MODEL = os.environ.get("GROK_REVIEW_MODEL", "grok-4-fast-reasoning")
+# Set the org/repo Actions variable GROK_REVIEW_MODEL to switch models.
+MODEL = os.environ.get("GROK_REVIEW_MODEL") or "grok-4-fast-reasoning"
 API_URL = os.environ.get("XAI_API_URL", "https://api.x.ai/v1/chat/completions")
 HIVE_REVIEW_URL = os.environ.get(
     "HIVE_REVIEW_CONTEXT_URL", "https://hive.tony.codes/api/review-context"
@@ -180,6 +181,27 @@ def fetch_hive_context(
     raise SystemExit(f"Hive review-context failed: {last_exc}")
 
 
+
+TICKS_PER_USD = 10_000_000_000  # xAI usage.cost_in_usd_ticks: 1e10 ticks = $1
+
+
+def usage_summary(usage):
+    """Token counts and the exact cost xAI reports for this request."""
+    if not isinstance(usage, dict):
+        return {}
+    prompt_details = usage.get("prompt_tokens_details") or {}
+    completion_details = usage.get("completion_tokens_details") or {}
+    out = {
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "cached_tokens": prompt_details.get("cached_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "reasoning_tokens": completion_details.get("reasoning_tokens"),
+    }
+    ticks = usage.get("cost_in_usd_ticks")
+    if isinstance(ticks, (int, float)):
+        out["cost_usd"] = ticks / TICKS_PER_USD
+    return out
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--diff", required=True)
@@ -256,7 +278,8 @@ def main() -> int:
     for key in ("bugs", "suggestions", "nits"):
         review.setdefault(key, [])
     review.setdefault("summary", "")
-    review["model"] = MODEL
+    review["model"] = body.get("model") or MODEL
+    review["usage"] = usage_summary(body.get("usage"))
     review["head_sha"] = args.head_sha
     review["base_sha"] = args.base_sha
     review["hive"] = {

@@ -70,6 +70,7 @@ secrets:
 | `GROK_PR_REVIEW_ENABLED=false` | Skip the gate |
 | `GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE=true` | Emergency bypass if Hive is down |
 | `RUNS_ON` | Override runner JSON (e.g. `'"ubuntu-latest"'`) |
+| `GROK_REVIEW_MODEL` | xAI model id (default `grok-4-fast-reasoning`). Each review comment shows the exact cost xAI reported (`usage.cost_in_usd_ticks`) and the token counts. |
 
 ### Inputs
 

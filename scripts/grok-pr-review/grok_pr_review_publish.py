@@ -40,6 +40,20 @@ def fmt_issue(sev: str, item: dict) -> str:
     return f"**[{sev}]** `{path}:{line}` — {title}\n\n{body}"
 
 
+
+def cost_line(usage):
+    """'_cost: $0.0123 · 31,204 prompt (0 cached) · 812 output (640 reasoning) tokens_'."""
+    def n(key):
+        value = usage.get(key)
+        return f"{value:,}" if isinstance(value, int) else "?"
+
+    cost = usage.get("cost_usd")
+    price = f"${cost:.4f}" if isinstance(cost, (int, float)) else "unknown"
+    return (
+        f"_cost: {price} · {n('prompt_tokens')} prompt ({n('cached_tokens')} cached) · "
+        f"{n('completion_tokens')} output ({n('reasoning_tokens')} reasoning) tokens_"
+    )
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
@@ -69,6 +83,7 @@ def main() -> int:
         review.get("summary") or "(no summary)",
         "",
         f"_model: `{review.get('model', 'unknown')}` · head `{args.head_sha[:12]}`_",
+        cost_line(review.get("usage") or {}),
         hive_line,
         "",
         "### Issue counts",
