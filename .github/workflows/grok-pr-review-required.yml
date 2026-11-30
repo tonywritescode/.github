@@ -1,0 +1,33 @@
+# Org-wide Grok PR review. The org ruleset "Default branch protection" requires
+# this workflow on every repository's default branch, so no repository needs its
+# own caller. It runs in the context of the pull request's repository, with that
+# repository's (org) secrets.
+#
+# Public repositories cannot use the self-hosted runners, so they run on
+# ubuntu-latest; private repositories use the org default (vars.RUNS_ON).
+# Fork and draft PRs skip the review (a skipped required job does not block).
+# A repository can switch it off with the variable GROK_PR_REVIEW_ENABLED=false.
+name: Grok PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: grok-review-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  grok-review:
+    uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
+    with:
+      runs_on: ${{ github.event.repository.private && '' || '"ubuntu-latest"' }}
+    secrets:
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+      GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
+      HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
+      ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}
