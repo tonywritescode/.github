@@ -6,6 +6,12 @@ Shared GitHub Actions workflows for the **tonywritescode** organization.
 
 Hive-backed Grok review gate for pull requests.
 
+**Required org-wide.** `grok-pr-review-required.yml` calls it on every pull request,
+and the org ruleset "Default branch protection" requires that workflow on every
+repository's default branch. Repositories need no caller of their own; the per-repo
+caller below is only for a repository outside that ruleset. To switch the gate off in
+one repository, set its Actions variable `GROK_PR_REVIEW_ENABLED=false`.
+
 1. Fetches bounded graph context from `https://hive.tony.codes/api/review-context`
 2. Sends that JSON + the PR diff to Grok
 3. Posts a PR COMMENT review
