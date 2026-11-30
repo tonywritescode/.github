@@ -65,6 +65,16 @@ def main() -> int:
     with open(args.review, encoding="utf-8") as f:
         review = json.load(f)
 
+    # Never gate a PR on a review made for another commit (for example a file left
+    # by a concurrent job). Fail closed and post nothing.
+    if review.get("head_sha") != args.head_sha:
+        print(
+            f"::error::review is for head {review.get('head_sha')!r}, "
+            f"not this PR's head {args.head_sha!r}; refusing to publish",
+            file=sys.stderr,
+        )
+        return 1
+
     bugs = review.get("bugs") or []
     suggestions = review.get("suggestions") or []
     nits = review.get("nits") or []

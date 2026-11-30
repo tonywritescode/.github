@@ -112,18 +112,23 @@ jobs:
         if: steps.key.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # Every file lives in RUNNER_TEMP (per job). A shared temp dir let
+        # concurrent reviews on one self-hosted machine read each other's files.
         run: |
           set -euo pipefail
-          gh pr diff ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY" > /tmp/pr.diff
-          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files?per_page=100" \
-            --paginate --jq '.[].filename' > /tmp/changed-files.txt
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/pr.diff"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed-files.txt"
           python3 - <<'PY'
+          import os
           from pathlib import Path
-          raw = Path('/tmp/pr.diff').read_text(errors='replace')
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          raw = (tmp / 'pr.diff').read_text(errors='replace')
           limit = 180_000
           out = raw if len(raw) <= limit else raw[:limit] + "\n\n…[diff truncated for model prompt]…\n"
-          Path('/tmp/pr-prompt.diff').write_text(out)
-          files = [ln for ln in Path('/tmp/changed-files.txt').read_text().splitlines() if ln.strip()]
+          (tmp / 'pr-prompt.diff').write_text(out)
+          files = [ln for ln in (tmp / 'changed-files.txt').read_text().splitlines() if ln.strip()]
           print(f'diff_bytes={len(raw)} prompt_bytes={len(out)} files={len(files)}')
           PY
 
@@ -144,20 +149,20 @@ jobs:
           set -euo pipefail
           # macOS's bash 3.2 treats "${a[@]}" of an empty array as unbound under
           # set -u, so build the optional flag without an array.
-          set -- --diff /tmp/pr-prompt.diff
+          set -- --diff "$RUNNER_TEMP/pr-prompt.diff"
           if [ -n "${HIVE_REPOSITORY}" ]; then
             set -- "$@" --hive-repo "${HIVE_REPOSITORY}"
           fi
           python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review.py \
             "$@" \
-            --changed-files /tmp/changed-files.txt \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" \
             --title "$PR_TITLE" \
             --body "$PR_BODY" \
             --url "$PR_URL" \
             --repo "$GITHUB_REPOSITORY" \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
-            --out /tmp/grok-review.json
+            --out "$RUNNER_TEMP/grok-review.json"
 
       - name: Publish review and gate
         if: steps.key.outputs.skip != 'true'
@@ -171,4 +176,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --pr "$PR_NUMBER" \
             --head-sha "$HEAD_SHA" \
-            --review /tmp/grok-review.json
+            --review "$RUNNER_TEMP/grok-review.json"
