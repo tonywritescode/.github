@@ -5,8 +5,9 @@
 #
 # Public repositories cannot use the self-hosted runners, so they run on
 # ubuntu-latest; private repositories use the org default (vars.RUNS_ON).
-# Fork and draft PRs skip the review (a skipped required job does not block).
-# A repository can switch it off with the variable GROK_PR_REVIEW_ENABLED=false.
+# The reusable workflow skips fork and draft PRs (its job-level `if:`; a skipped
+# required job does not block) and exits early when the repository variable
+# GROK_PR_REVIEW_ENABLED=false, so this caller needs no conditions of its own.
 name: Grok PR review
 
 on:
@@ -25,7 +26,9 @@ jobs:
   grok-review:
     uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
     with:
-      runs_on: ${{ github.event.repository.private && '' || '"ubuntu-latest"' }}
+      # '' is falsy in expressions, so test for public first: public repos get
+      # "ubuntu-latest"; private repos pass '' and take the reusable default.
+      runs_on: ${{ !github.event.repository.private && '"ubuntu-latest"' || '' }}
     secrets:
       XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
       GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
