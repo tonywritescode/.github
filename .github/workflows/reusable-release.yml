@@ -20,9 +20,9 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON): "ubuntu-latest" or ["self-hosted"]'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
-        default: '["self-hosted"]'
+        default: ''
       node_version:
         description: 'Node.js version (semantic-release v25 requires 22+)'
         type: string
@@ -31,18 +31,19 @@ on:
 jobs:
   release:
     name: Tag and Release
-    runs-on: ${{ fromJson(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-          cache: npm
+          # GitHub-hosted only: the Actions cache fails mid-restore on the Mac runners.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
       - run: npm ci --ignore-scripts
 

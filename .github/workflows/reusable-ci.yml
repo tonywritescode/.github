@@ -2,8 +2,6 @@
 # Reusable CI Workflow — tonywritescode/.github
 # =============================================================================
 # Runs quality checks and tests on PRs.
-# Optimized for self-hosted runners: combines lightweight checks into one job
-# to minimize redundant npm ci calls.
 #
 # Usage:
 #   jobs:
@@ -12,6 +10,11 @@
 #       with:
 #         has_prisma: true
 #         has_client: true
+#
+# runs_on defaults to vars.RUNS_ON (org: the Mac pool) for same-repo PRs and pushes,
+# and to ubuntu-latest for fork PRs, so callers rarely need to pass it.
+# Installs go through actions/npm-ci, which reuses a self-hosted runner's last
+# node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).
 # =============================================================================
 
 name: CI
@@ -20,9 +23,9 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON): "ubuntu-latest" or ["self-hosted"]'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
-        default: '["self-hosted"]'
+        default: ''
       node_version:
         description: 'Node.js version'
         type: string
@@ -43,17 +46,19 @@ on:
 jobs:
   quality:
     name: Typecheck & Lint
-    runs-on: ${{ fromJson(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: set-aside
+          directories: .
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-          # GitHub-hosted only. On self-hosted Mac the Actions npm cache often
-          # downloads ~2GB then fails auth mid-restore, burning 10–20 minutes
-          # for no hit. npm ci is usually seconds for these trees.
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-      - run: npm ci
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: install
       - if: ${{ inputs.has_prisma }}
         run: npx prisma generate
       - run: npm run typecheck --if-present
@@ -63,17 +68,19 @@ jobs:
 
   test:
     name: Server Tests
-    runs-on: ${{ fromJson(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: set-aside
+          directories: .
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-          # GitHub-hosted only. On self-hosted Mac the Actions npm cache often
-          # downloads ~2GB then fails auth mid-restore, burning 10–20 minutes
-          # for no hit. npm ci is usually seconds for these trees.
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-      - run: npm ci
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: install
       - if: ${{ inputs.has_prisma }}
         run: npx prisma generate
       - run: npm run test:coverage --if-present
@@ -81,13 +88,23 @@ jobs:
   client:
     name: Client Tests
     if: ${{ inputs.has_client }}
-    runs-on: ${{ fromJson(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    defaults:
+      run:
+        working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: set-aside
+          directories: client
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - run: cd client && npm ci
-      - run: cd client && npm run lint --if-present
-      - run: cd client && npm run test:coverage --if-present
-      - run: cd client && npx tsc --noEmit
+      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        with:
+          mode: install
+          directory: client
+      - run: npm run lint --if-present
+      - run: npm run test:coverage --if-present
+      - run: npx tsc --noEmit

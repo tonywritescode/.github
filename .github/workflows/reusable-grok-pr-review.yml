@@ -30,9 +30,9 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: JSON runs-on value (string or array JSON)
+        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
-        default: '["self-hosted","tony-mac"]'
+        default: ''
       scripts_ref:
         description: Ref of tonywritescode/.github to load review scripts from
         type: string
@@ -61,11 +61,11 @@ jobs:
   grok-review:
     name: Grok review
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
     timeout-minutes: 20
     steps:
       - name: Checkout review scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: tonywritescode/.github
           ref: ${{ inputs.scripts_ref }}

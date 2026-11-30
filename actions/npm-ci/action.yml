@@ -1,0 +1,43 @@
+name: npm ci (reuse on self-hosted)
+description: >
+  `npm ci` that reuses a self-hosted runner's last node_modules when the lockfile,
+  package.json, npm arguments, Node/npm versions and platform all match. Run once
+  with `mode: set-aside` before actions/checkout and once per directory with
+  `mode: install` after it. GitHub-hosted runners always run the plain `npm ci`.
+  See npm-ci.sh for the trust model.
+
+inputs:
+  mode:
+    description: "`set-aside` (before checkout) or `install` (after checkout)."
+    required: true
+  directories:
+    description: "set-aside: space-separated package directories, e.g. `. client`."
+    default: "."
+  directory:
+    description: "install: the package directory."
+    default: "."
+  args:
+    description: "install: extra `npm ci` arguments, space-separated."
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        DIRECTORIES: ${{ inputs.directories }}
+        DIRECTORY: ${{ inputs.directory }}
+        ARGS: ${{ inputs.args }}
+        SCRIPT: ${{ github.action_path }}/npm-ci.sh
+      run: |
+        set -euo pipefail
+        case "${MODE}" in
+          set-aside)
+            # shellcheck disable=SC2086 # word-split the directory list on purpose
+            bash "${SCRIPT}" set-aside ${DIRECTORIES} ;;
+          install)
+            # shellcheck disable=SC2086 # word-split the npm arguments on purpose
+            bash "${SCRIPT}" install "${DIRECTORY}" ${ARGS} ;;
+          *) echo "::error::mode must be set-aside or install, got '${MODE}'"; exit 1 ;;
+        esac
