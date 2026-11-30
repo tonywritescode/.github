@@ -112,6 +112,7 @@ jobs:
         if: steps.key.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          # Step-scoped, like "Publish review and gate", which sets its own PR_NUMBER.
           PR_NUMBER: ${{ github.event.pull_request.number }}
         # Every file lives in RUNNER_TEMP (per job). A shared temp dir let
         # concurrent reviews on one self-hosted machine read each other's files.
