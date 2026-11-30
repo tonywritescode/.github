@@ -39,25 +39,32 @@ import urllib.parse
 import zipfile
 
 ARTIFACT = "grok-review-result"
-FINGERPRINT_VERSION = "1"
+FINGERPRINT_VERSION = "2"
 
 
 def fingerprint(diff_text: str, model: str) -> str:
-    """sha256 over the PR's own changes, ignoring line positions and blob ids.
+    """sha256 over the PR's own changes and where they sit, ignoring line numbers.
 
-    Keeps file headers and every added or removed line, in order. Drops `index`
-    lines (blob ids move when the base changes) and hunk headers (line numbers
-    move when the base adds lines above a hunk). Context lines are dropped too, so
-    a base change next to a hunk does not count as a PR change.
+    Keeps file headers, every added, removed and context line, and the function
+    text after each hunk header, in order. Drops only what a base merge shifts
+    without changing the PR: `index` lines (blob ids) and the hunk line numbers.
+    Context stays in, so moving an added line to another place (say into an auth
+    check) is a new fingerprint, and a base change right next to the PR's lines
+    gets a fresh review too.
     """
     h = hashlib.sha256()
     h.update(f"v{FINGERPRINT_VERSION}\0model={model}\0".encode())
-    kept = ("diff --git ", "+", "-", "new file mode", "deleted file mode", "old mode",
-            "new mode", "rename from", "rename to", "Binary files")
+    kept = ("diff --git ", "+", "-", " ", "\\", "new file mode", "deleted file mode",
+            "old mode", "new mode", "rename from", "rename to", "Binary files")
     for line in diff_text.splitlines():
-        if line.startswith(kept):
-            h.update(line.encode("utf-8", errors="replace"))
-            h.update(b"\n")
+        if line.startswith("@@"):
+            # "@@ -10,6 +12,7 @@ def handler():" -> "@@ def handler():"
+            parts = line.split("@@", 2)
+            line = "@@" + (parts[2] if len(parts) > 2 else "")
+        elif not line.startswith(kept):
+            continue
+        h.update(line.encode("utf-8", errors="replace"))
+        h.update(b"\n")
     return h.hexdigest()
 
 

@@ -13,8 +13,9 @@ caller below is only for a repository outside that ruleset. To switch the gate o
 one repository, set its Actions variable `GROK_PR_REVIEW_ENABLED=false`.
 
 **Unchanged PRs are not reviewed twice.** Before calling Grok, the job fingerprints
-the PR's own changes (added and removed lines and file names; not line numbers,
-blob ids or context). If the last review of this PR, recorded in the
+the PR's own changes: added, removed and context lines, file names, and the
+function named in each hunk header, but not line numbers or blob ids. Moving the
+same lines elsewhere, or a base change right next to them, gets a fresh review. If the last review of this PR, recorded in the
 `grok-review-result` artifact of an earlier run of the same workflow, has the same
 fingerprint, the job reuses its result: pass when it was clean, fail with a link
 when it reported bugs. Merging the base branch in, an empty commit or a rebase
