@@ -29,8 +29,18 @@ class FingerprintTest(unittest.TestCase):
     def test_base_merge_moves_lines_and_blobs_but_not_the_fingerprint(self):
         moved = DIFF.replace("index 1111111..2222222", "index 3333333..4444444").replace(
             "@@ -10,6 +10,7 @@", "@@ -42,6 +42,7 @@"
-        ).replace("     a = 1", "     a = 99")  # context line changed by the base
+        )
         self.assertEqual(reuse.fingerprint(DIFF, "m"), reuse.fingerprint(moved, "m"))
+
+    def test_moving_the_same_added_lines_elsewhere_is_a_new_fingerprint(self):
+        # Same +/- lines, different surroundings: e.g. moved into an auth check.
+        moved = DIFF.replace("def handler():", "def require_admin():").replace(
+            "     a = 1", "     if not user.is_admin:")
+        self.assertNotEqual(reuse.fingerprint(DIFF, "m"), reuse.fingerprint(moved, "m"))
+
+    def test_a_base_change_next_to_the_pr_lines_gets_a_fresh_review(self):
+        nearby = DIFF.replace("     return a", "     return a + 1")
+        self.assertNotEqual(reuse.fingerprint(DIFF, "m"), reuse.fingerprint(nearby, "m"))
 
     def test_a_changed_line_of_the_pr_changes_the_fingerprint(self):
         self.assertNotEqual(reuse.fingerprint(DIFF, "m"), reuse.fingerprint(DIFF.replace("c = 4", "c = 5"), "m"))
