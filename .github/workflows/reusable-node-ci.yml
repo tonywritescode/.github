@@ -37,7 +37,7 @@ jobs:
   test:
     name: Test
     runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,12 +83,17 @@ jobs:
           package-manager-cache: false
 
       - name: Prepare cache directories
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           mkdir -p "${HOME}/.npm" "${HOME}/.cache/yarn" "${HOME}/.local/share/pnpm/store"
 
       - name: Cache dependency downloads
+        if: runner.environment == 'github-hosted'
+        timeout-minutes: 3
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
         with:
           path: |
             ~/.npm
