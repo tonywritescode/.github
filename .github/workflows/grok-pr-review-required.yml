@@ -4,7 +4,7 @@
 # repository's (org) secrets.
 #
 # Public repositories cannot use the self-hosted runners, so they run on
-# ubuntu-latest; private repositories use the org default (vars.RUNS_ON).
+# ubuntu-latest; private repositories use the org default (vars.RUNS_ON_POOL).
 # The reusable workflow skips fork and draft PRs (its job-level `if:`; a skipped
 # required job does not block) and exits early when the repository variable
 # GROK_PR_REVIEW_ENABLED=false, so this caller needs no conditions of its own.
@@ -31,7 +31,7 @@ jobs:
       # so a single label must keep its double quotes ('"ubuntu-latest"' parses to
       # the string ubuntu-latest). '' is falsy in expressions, so test for public
       # first: public repos get "ubuntu-latest"; private repos pass '' and take the
-      # reusable default (vars.RUNS_ON).
+      # reusable default (vars.RUNS_ON_POOL).
       runs_on: ${{ !github.event.repository.private && '"ubuntu-latest"' || '' }}
     secrets:
       XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
