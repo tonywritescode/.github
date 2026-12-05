@@ -15,9 +15,9 @@
 #       uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
 #       secrets: inherit
 #       with:
-#         runs_on: ${{ vars.RUNS_ON_POOL || '["self-hosted","ARM64"]' }}
+#         runs_on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}
 #
-# Set org variable RUNS_ON_POOL (e.g. '["self-hosted","tony-mac"]' or '"ubuntu-latest"') to move every caller at once.
+# Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
 #
 # Required secrets (org or repo; passed via secrets: inherit):
 #   XAI_API_KEY (or GROK_API_KEY)
@@ -32,7 +32,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON_POOL (default ["self-hosted","ARM64"], the Mac + Mac mini pool) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
         default: ''
       scripts_ref:
@@ -65,7 +65,7 @@ jobs:
   grok-review:
     name: Grok review
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
     timeout-minutes: 20
     steps:
       - name: Checkout review scripts

@@ -24,7 +24,7 @@ on:
         type: string
         default: .
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON_POOL (default ["self-hosted","ARM64"], the Mac + Mac mini pool) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
         required: false
         type: string
         default: ''
@@ -34,10 +34,10 @@ permissions:
   actions: write
 
 jobs:
-  # Set org variable RUNS_ON_POOL (e.g. '["self-hosted","tony-mac"]' or '"ubuntu-latest"') to move every caller at once.
+  # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
   test:
     name: Test
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
     timeout-minutes: 12
     steps:
       - name: Checkout

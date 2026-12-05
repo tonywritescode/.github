@@ -63,3 +63,20 @@ test('test job timeout is 12 minutes or less', () => {
   assert.ok(timeout, 'job "test" sets timeout-minutes');
   assert.ok(Number(timeout[1]) <= 12, `job timeout ${timeout[1]} is 12 or less`);
 });
+
+test('shared workflows default to vars.CI_RUNNER, falling back to ubuntu-latest', () => {
+  for (const name of [
+    'reusable-ci.yml',
+    'reusable-node-ci.yml',
+    'reusable-release.yml',
+    'reusable-grok-pr-review.yml',
+  ]) {
+    const text = readFileSync(
+      fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)),
+      'utf8',
+    );
+    assert.ok(text.includes(`vars.CI_RUNNER || '"ubuntu-latest"'`), `${name} uses vars.CI_RUNNER`);
+    assert.ok(!text.includes('RUNS_ON_POOL'), `${name} does not mention RUNS_ON_POOL`);
+    assert.ok(!text.includes('"ARM64"'), `${name} does not mention "ARM64"`);
+  }
+});
