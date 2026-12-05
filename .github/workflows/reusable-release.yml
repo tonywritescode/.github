@@ -12,6 +12,8 @@
 #       permissions:
 #         contents: write
 #       secrets: inherit
+#
+# Set org variable RUNS_ON_POOL (e.g. '["self-hosted","tony-mac"]' or '"ubuntu-latest"') to move every caller at once.
 # =============================================================================
 
 name: Release
@@ -20,7 +22,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON_POOL (default ["self-hosted","ARM64"], the Mac + Mac mini pool) for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
         default: ''
       node_version:
@@ -31,7 +33,7 @@ on:
 jobs:
   release:
     name: Tag and Release
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
     permissions:
       contents: write
     steps:

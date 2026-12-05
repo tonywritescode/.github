@@ -11,8 +11,10 @@
 #         has_prisma: true
 #         has_client: true
 #
-# runs_on defaults to vars.RUNS_ON (org: the Mac pool) for same-repo PRs and pushes,
-# and to ubuntu-latest for fork PRs, so callers rarely need to pass it.
+# runs_on defaults to vars.RUNS_ON_POOL (default ["self-hosted","ARM64"]: the Mac +
+# Mac mini pool) for same-repo PRs and pushes, and to ubuntu-latest for fork PRs,
+# so callers rarely need to pass it.
+# Set org variable RUNS_ON_POOL (e.g. '["self-hosted","tony-mac"]' or '"ubuntu-latest"') to move every caller at once.
 # Installs go through actions/npm-ci, which reuses a self-hosted runner's last
 # node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).
 # =============================================================================
@@ -23,7 +25,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON_POOL (default ["self-hosted","ARM64"], the Mac + Mac mini pool) for trusted events, "ubuntu-latest" for fork PRs.'
         type: string
         default: ''
       node_version:
@@ -46,7 +48,7 @@ on:
 jobs:
   quality:
     name: Typecheck & Lint
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
     steps:
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
@@ -68,7 +70,7 @@ jobs:
 
   test:
     name: Server Tests
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
     steps:
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
@@ -88,7 +90,7 @@ jobs:
   client:
     name: Client Tests
     if: ${{ inputs.has_client }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON_POOL || '["self-hosted","ARM64"]') || '"ubuntu-latest"')) }}
     defaults:
       run:
         working-directory: client
