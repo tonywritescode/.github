@@ -141,6 +141,12 @@ Every reusable workflow takes `runs_on` (JSON). Left empty, it resolves to:
 So callers normally pass nothing. Pass `runs_on` only to override, for example
 `'"ubuntu-latest"'`.
 
+The shared CI jobs (`reusable-ci`, `reusable-node-ci`, `reusable-release`,
+`reusable-grok-pr-review`) use `vars.CI_RUNNER` instead of `vars.RUNS_ON`, falling
+back to `"ubuntu-latest"` (GitHub-hosted Linux) when it is unset. Set the org
+variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them all to the Mac.
+`reusable-dokku-deploy` and `reusable-python-ci` still use `vars.RUNS_ON` (the Mac).
+
 ## Pinning
 
 The org requires every action to be pinned to a full commit SHA with a version
