@@ -129,12 +129,20 @@ Installs use [`actions/npm-ci`](#actionsnpm-ci--npm-ci-with-reuse-on-self-hosted
 on a self-hosted runner, a job reuses that runner's last `node_modules` when nothing
 changed, instead of a fresh `npm ci`.
 
-Every `setup-node` step points the `@tonywritescode` scope (and only that scope) at
-GitHub Packages, and the install step reads it with the job's own `GITHUB_TOKEN`
-as `NODE_AUTH_TOKEN`. There is no PAT or secret to pass. This workflow has no
-`permissions` block, so it uses the caller's token as it is: a caller that sets
-`permissions` must include `packages: read` to install `@tonywritescode/*`. See
-[GitHub Packages](#github-packages).
+The root jobs (`quality`, `test`) point the `@tonywritescode` scope (and only that
+scope) at GitHub Packages and install in two steps, as in
+[GitHub Packages](#github-packages):
+
+1. **Install dependencies** runs `npm ci --ignore-scripts` through `actions/npm-ci`,
+   with the job's own `GITHUB_TOKEN` as `NODE_AUTH_TOKEN`.
+2. **Run install scripts** runs `npm rebuild && npm run prepare --if-present`
+   without the token.
+
+The `client` job takes nothing from GitHub Packages, and its install gets no token.
+Every checkout uses `persist-credentials: false`, so the token isn't left in
+`.git/config` for a script to read. There is no PAT or secret to pass. This workflow
+has no `permissions` block, so it uses the caller's token as it is: a caller that
+sets `permissions` must include `packages: read` to install `@tonywritescode/*`.
 
 ## Runners
 
@@ -272,7 +280,7 @@ uses: tonywritescode/.github/.github/workflows/reusable-dokku-deploy.yml@main
 
 Pin `@main` to a commit SHA or tag when a caller should stay on a reviewed revision of these workflows. The examples below track `main`.
 
-The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. For Node CI and deploy, give the caller only this, so `GITHUB_TOKEN` can read the code and private packages but can't write to Actions or anything else:
+The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. For Node CI, Python CI and deploy, give the caller only this, so `GITHUB_TOKEN` can read the code and private packages but can't write to Actions or anything else:
 
 ```yaml
 permissions:
@@ -280,7 +288,7 @@ permissions:
   packages: read
 ```
 
-`packages: read` is what installs `@tonywritescode/*` from GitHub Packages. `reusable-node-ci.yml` asks for exactly these two, so a caller of it that leaves `packages: read` out fails before the job starts. Saving the dependency cache does not need `actions: write`; whether a run can save follows the trigger (and `cache-mode`). The deploy workflow itself asks only for `contents: read`. `reusable-python-ci.yml` still asks for `actions: write`, so a Python CI caller keeps `actions: write` for now.
+`packages: read` is what installs `@tonywritescode/*` from GitHub Packages. `reusable-node-ci.yml` asks for exactly these two, so a caller of it that leaves `packages: read` out fails before the job starts. Saving the dependency cache does not need `actions: write`; whether a run can save follows the trigger (and `cache-mode`). The deploy and Python CI workflows ask only for `contents: read`.
 
 ### Secrets
 
@@ -377,7 +385,26 @@ The cache needs no extra permission. Runs from triggers that GitHub treats as un
 Install runs in two steps, so that no dependency's install script runs while the token is in the environment:
 
 1. **Install dependencies** gets the job's own `GITHUB_TOKEN` as `NODE_AUTH_TOKEN` and runs `install-command` with `NPM_CONFIG_IGNORE_SCRIPTS=true`, which is `--ignore-scripts` for every npm command in it. Keep `install-command` to package installs: it runs with the token. Move anything else, such as `npx prisma generate`, to `rebuild-command` or `test-command`.
-2. **Run install scripts** runs `rebuild-command` without the token. The default, `npm rebuild && npm run prepare --if-present`, runs what `npm ci` would have run: every dependency's install scripts and the project's own `preinstall`, `install`, `postinstall` and `prepare`. If `install-command` installs more than one directory, rebuild each one, for example `npm rebuild && npm run prepare --if-present && npm --prefix client rebuild`.
+2. **Run install scripts** runs `rebuild-command` without the token. The default, `npm rebuild && npm run prepare --if-present`, runs what `npm ci` would have run: every dependency's install scripts and the project's own `preinstall`, `install`, `postinstall` and `prepare`. Two common cases:
+
+```yaml
+# Prisma: generate after the install scripts, without the token
+# (instead of install-command: npm ci && npx prisma generate).
+with:
+  install-command: npm ci --ignore-scripts
+  rebuild-command: npm rebuild && npm run prepare --if-present && npx prisma generate
+```
+
+```yaml
+# A second package in client/: install both, then rebuild both.
+with:
+  install-command: npm ci && npm --prefix client ci
+  rebuild-command: >-
+    npm rebuild && npm run prepare --if-present &&
+    npm --prefix client rebuild && npm --prefix client run prepare --if-present
+```
+
+`install-command` runs with `NPM_CONFIG_IGNORE_SCRIPTS=true`, so the plain `npm ci` calls in the second case skip scripts too.
 
 The test step does not get the token either.
 

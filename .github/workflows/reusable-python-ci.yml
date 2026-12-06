@@ -29,9 +29,9 @@ on:
         type: string
         default: ''
 
+# contents: read only: the token can't write to Actions, and cache saves don't need it.
 permissions:
   contents: read
-  actions: write
 
 jobs:
   test:

@@ -3,7 +3,7 @@
 // cache step must be time-capped, and the job must stay short.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const workflowPath = fileURLToPath(
@@ -190,38 +190,112 @@ test('README: least-privilege caller permissions, no --ignore-scripts workaround
   const callers = readme.slice(who, readme.indexOf('\n### ', who + 1));
   assert.match(callers, /^permissions:\n  contents: read\n  packages: read\n```/m);
   assert.doesNotMatch(callers, /actions: write`? is what stores/);
+  assert.doesNotMatch(readme, /keeps `actions: write`/);
 });
 
-// reusable-ci.yml (getflow.chat) has no permissions block: it inherits the
-// caller's token, so it only needs the scoped registry and the install token.
-test('reusable-ci.yml installs @tonywritescode from GitHub Packages with the job token', () => {
-  const ci = readFileSync(
-    fileURLToPath(new URL('../.github/workflows/reusable-ci.yml', import.meta.url)),
-    'utf8',
-  );
+test('README shows rebuild-command for Prisma and for a client/ package, and the reusable-ci split', () => {
+  const readme = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
+  const node = readme.slice(readme.indexOf('### Node CI'), readme.indexOf('### Python CI'));
+  assert.match(node, /rebuild-command: npm rebuild && npm run prepare --if-present && npx prisma generate/);
+  assert.match(node, /install-command: npm ci && npm --prefix client ci/);
+  assert.match(node, /npm --prefix client rebuild/);
+  const ciDocs = readme.slice(readme.indexOf('### `reusable-ci.yml`'), readme.indexOf('## Runners'));
+  assert.match(ciDocs, /npm ci --ignore-scripts/);
+  assert.match(ciDocs, /npm rebuild/);
+  assert.match(ciDocs, /persist-credentials: false/);
+  assert.match(ciDocs, /client[^\n]*no token|install gets no token/);
+});
+
+// reusable-ci.yml (getflow.chat) gets the same split through actions/npm-ci.
+// It has no permissions block, so it keeps inheriting the caller's token.
+const workflowsDir = new URL('../.github/workflows/', import.meta.url);
+const readWorkflow = (name) => readFileSync(fileURLToPath(new URL(name, workflowsDir)), 'utf8');
+const ci = readWorkflow('reusable-ci.yml');
+
+function job(text, name) {
+  const m = text.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  \\S|(?![\\s\\S]))`, 'm'));
+  assert.ok(m, `job "${name}" exists`);
+  return m[1];
+}
+
+function jobSteps(jobText) {
+  return jobText
+    .slice(jobText.indexOf('\n    steps:\n'))
+    .split(/\n(?= {6}- )/)
+    .slice(1)
+    .map((text) => ({ name: (text.match(/^ {6}- name:\s*(.+)$/m) ?? [])[1]?.trim(), text }));
+}
+
+const tokenRef = /\$\{\{\s*(secrets\.GITHUB_TOKEN|github\.token)\s*\}\}/;
+const scoped = (t) =>
+  /^\s*registry-url:\s*['"]?https:\/\/npm\.pkg\.github\.com\/?['"]?\s*$/m.test(t) &&
+  /^\s*scope:\s*['"]?@tonywritescode['"]?\s*$/m.test(t);
+
+test('reusable-ci.yml: no permissions block, no secrets input, no other secrets', () => {
   assert.doesNotMatch(ci, /^\s*permissions:/m, 'no permissions block (inherits the caller)');
-  assert.doesNotMatch(ci, /^ {4}secrets:/m, 'workflow_call takes no secrets');
+  assert.doesNotMatch(ci, /^ {4}secrets:/m);
   assert.doesNotMatch(ci, /secrets\.(?!GITHUB_TOKEN\b)[A-Za-z_]/);
+});
 
-  const setups = ci
-    .split(/\n(?=\s*- uses: actions\/setup-node@)/)
-    .slice(1)
-    .map((t) => t.split(/\n {6}- /)[0]);
-  assert.equal(setups.length, 3, 'three setup-node steps');
-  for (const s of setups) {
-    assert.match(s, /^\s*registry-url:\s*['"]?https:\/\/npm\.pkg\.github\.com\/?['"]?\s*$/m);
-    assert.match(s, /^\s*scope:\s*['"]?@tonywritescode['"]?\s*$/m);
-  }
+for (const name of ['quality', 'test']) {
+  test(`reusable-ci.yml ${name}: npm ci --ignore-scripts with the token, then npm rebuild without it`, () => {
+    const st = jobSteps(job(ci, name));
+    const setup = st.find((s) => /uses: actions\/setup-node@/.test(s.text));
+    assert.ok(setup && scoped(setup.text), 'setup-node sends only @tonywritescode to GitHub Packages');
 
-  const installs = ci
-    .split(/\n(?=\s*- uses: tonywritescode\/\.github\/actions\/npm-ci@)/)
-    .slice(1)
-    .map((t) => t.split(/\n {6}- /)[0])
-    .filter((t) => /mode:\s*install/.test(t));
-  assert.equal(installs.length, 3, 'three npm-ci install steps');
-  for (const s of installs) {
-    assert.match(s, /^\s*NODE_AUTH_TOKEN:\s*\$\{\{\s*(secrets\.GITHUB_TOKEN|github\.token)\s*\}\}\s*$/m);
+    const i = st.findIndex((s) => s.name === 'Install dependencies');
+    assert.notEqual(i, -1, '"Install dependencies" exists');
+    const install = st[i].text;
+    assert.match(install, /uses: tonywritescode\/\.github\/actions\/npm-ci@[0-9a-f]{40}/);
+    assert.match(install, /^\s*mode:\s*install\s*$/m);
+    assert.match(install, /^\s*args:\s*--ignore-scripts\s*$/m);
+    assert.match(install, new RegExp(`^\\s*NODE_AUTH_TOKEN:\\s*${tokenRef.source}\\s*$`, 'm'));
+
+    assert.equal(st[i + 1]?.name, 'Run install scripts', '"Run install scripts" follows');
+    const rebuild = st[i + 1].text;
+    assert.match(rebuild, /^\s*run:\s*npm rebuild && npm run prepare --if-present\s*$/m);
+    assert.doesNotMatch(rebuild, /NODE_AUTH_TOKEN|GITHUB_TOKEN|github\.token|secrets\.|ignore-scripts/i);
+
+    const holders = st.filter((s) => /NODE_AUTH_TOKEN/.test(s.text)).map((s) => s.name);
+    assert.deepEqual(holders, ['Install dependencies'], 'only the install step has the token');
+  });
+}
+
+test('reusable-ci.yml client: the client install gets no NODE_AUTH_TOKEN', () => {
+  const text = job(ci, 'client');
+  assert.match(text, /^\s*directory:\s*client\s*$/m, 'client install exists');
+  assert.doesNotMatch(text, /NODE_AUTH_TOKEN|GITHUB_TOKEN|github\.token|secrets\./);
+  assert.ok(!scoped(text) && !/registry-url/.test(text), 'client does not use GitHub Packages');
+});
+
+test('reusable-ci.yml: the token appears only on the two root installs, never printed or written', () => {
+  assert.equal((ci.match(new RegExp(tokenRef.source, 'g')) ?? []).length, 2);
+  assert.doesNotMatch(ci, /(echo|printf|cat|tee)[^\n]*(NODE_AUTH_TOKEN|_authToken)/);
+  assert.doesNotMatch(ci, /(NODE_AUTH_TOKEN|_authToken)[^\n]*>/);
+  assert.doesNotMatch(ci, /GITHUB_(ENV|OUTPUT|STATE)[^\n]*TOKEN|TOKEN[^\n]*GITHUB_(ENV|OUTPUT|STATE)/);
+  assert.doesNotMatch(ci, /npm\s+config\s+set|\.npmrc/);
+});
+
+const reusable = readdirSync(fileURLToPath(workflowsDir)).filter((f) => /^reusable-.*\.ya?ml$/.test(f));
+
+test('every actions/checkout in the reusable workflows sets persist-credentials: false', () => {
+  assert.ok(reusable.length >= 6, 'found the reusable workflows');
+  let count = 0;
+  for (const name of reusable) {
+    const text = readWorkflow(name);
+    for (const chunk of text.split(/\n(?=\s*- )/)) {
+      if (!/uses:\s*actions\/checkout@/.test(chunk)) continue;
+      count += 1;
+      assert.match(chunk, /^\s*persist-credentials:\s*false\s*$/m, `${name}: checkout keeps the token out of .git/config`);
+    }
   }
-  const holders = ci.match(/NODE_AUTH_TOKEN:\s*\$\{\{/g) ?? [];
-  assert.equal(holders.length, 3, 'only the three install steps carry the token');
+  assert.ok(count >= 8, `checked ${count} checkouts`);
+});
+
+test('reusable-python-ci.yml asks only for contents: read', () => {
+  const py = readWorkflow('reusable-python-ci.yml');
+  const block = py.match(/^permissions:\n((?:  .*\n)+)/m);
+  assert.ok(block, 'top-level permissions block');
+  assert.deepEqual(block[1].trim().split('\n').map((l) => l.trim()), ['contents: read']);
+  assert.doesNotMatch(py, /^ {4}permissions:/m);
 });
