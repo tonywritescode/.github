@@ -207,7 +207,7 @@ test('README shows rebuild-command for Prisma and for a client/ package, and the
 });
 
 // reusable-ci.yml (getflow.chat) gets the same split through actions/npm-ci.
-// It has no permissions block, so it keeps inheriting the caller's token.
+// Its own permissions block caps the token at contents: read + packages: read.
 const workflowsDir = new URL('../.github/workflows/', import.meta.url);
 const readWorkflow = (name) => readFileSync(fileURLToPath(new URL(name, workflowsDir)), 'utf8');
 const ci = readWorkflow('reusable-ci.yml');
@@ -231,8 +231,11 @@ const scoped = (t) =>
   /^\s*registry-url:\s*['"]?https:\/\/npm\.pkg\.github\.com\/?['"]?\s*$/m.test(t) &&
   /^\s*scope:\s*['"]?@tonywritescode['"]?\s*$/m.test(t);
 
-test('reusable-ci.yml: no permissions block, no secrets input, no other secrets', () => {
-  assert.doesNotMatch(ci, /^\s*permissions:/m, 'no permissions block (inherits the caller)');
+test('reusable-ci.yml: permissions exactly contents: read, packages: read; no secrets', () => {
+  const block = ci.match(/^permissions:\n((?:  .*\n)+)\njobs:\n/m);
+  assert.ok(block, 'workflow-level permissions block just before jobs:');
+  assert.deepEqual(block[1].trim().split('\n').map((l) => l.trim()), ['contents: read', 'packages: read']);
+  assert.doesNotMatch(ci, /^ {4}permissions:/m, 'no job widens permissions');
   assert.doesNotMatch(ci, /^ {4}secrets:/m);
   assert.doesNotMatch(ci, /secrets\.(?!GITHUB_TOKEN\b)[A-Za-z_]/);
 });

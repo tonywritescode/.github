@@ -51,6 +51,10 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   quality:
     name: Typecheck & Lint
