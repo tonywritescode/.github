@@ -17,6 +17,12 @@
 # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
 # Installs go through actions/npm-ci, which reuses a self-hosted runner's last
 # node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).
+# @tonywritescode/* installs from GitHub Packages with the job's GITHUB_TOKEN, in
+# two steps: `npm ci --ignore-scripts` with the token, then `npm rebuild` (and any
+# prepare script) without it, so no dependency script runs while it is in the
+# environment. Checkouts don't leave the token in .git/config. The client install
+# gets no token. This workflow inherits the caller's permissions: a caller with an
+# explicit permissions block must include packages: read.
 # =============================================================================
 
 name: CI
@@ -45,6 +51,10 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   quality:
     name: Typecheck & Lint
@@ -55,12 +65,25 @@ jobs:
           mode: set-aside
           directories: .
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+          # Only @tonywritescode goes to GitHub Packages; the rest stays on npmjs.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
+      - name: Install dependencies
+        uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: install
+          args: --ignore-scripts
+      # Without the token: dependency install scripts and the project's own
+      # preinstall/install/postinstall (npm rebuild), then prepare.
+      - name: Run install scripts
+        run: npm rebuild && npm run prepare --if-present
       - if: ${{ inputs.has_prisma }}
         run: npx prisma generate
       - run: npm run typecheck --if-present
@@ -77,12 +100,25 @@ jobs:
           mode: set-aside
           directories: .
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+          # Only @tonywritescode goes to GitHub Packages; the rest stays on npmjs.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
+      - name: Install dependencies
+        uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: install
+          args: --ignore-scripts
+      # Without the token: dependency install scripts and the project's own
+      # preinstall/install/postinstall (npm rebuild), then prepare.
+      - name: Run install scripts
+        run: npm rebuild && npm run prepare --if-present
       - if: ${{ inputs.has_prisma }}
         run: npx prisma generate
       - run: npm run test:coverage --if-present
@@ -100,10 +136,14 @@ jobs:
           mode: set-aside
           directories: client
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
-      - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+      # No token here: the client takes nothing from GitHub Packages.
+      - name: Install client dependencies
+        uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
           mode: install
           directory: client

@@ -74,5 +74,5 @@ jobs:
         run: bash actions/npm-ci/test.sh
       - name: Grok review reuse
         run: python3 -m unittest discover -s scripts/grok-pr-review -p 'test_*.py' -v
-      - name: reusable-node-ci cache stays off self-hosted runners
+      - name: reusable-node-ci and reusable-ci guards (cache, runners, GitHub Packages)
         run: node --test scripts/reusable-node-ci.test.mjs

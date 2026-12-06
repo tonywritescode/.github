@@ -74,6 +74,7 @@ jobs:
           repository: tonywritescode/.github
           ref: ${{ inputs.scripts_ref }}
           path: _tony_grok_review
+          persist-credentials: false
           sparse-checkout: |
             scripts/grok-pr-review
           sparse-checkout-cone-mode: false
