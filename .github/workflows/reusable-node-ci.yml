@@ -9,10 +9,15 @@ on:
         type: string
         default: "24"
       install-command:
-        description: Shell command that installs dependencies in working-directory. Empty skips install.
+        description: Shell command that installs dependencies in working-directory. It runs with NODE_AUTH_TOKEN and with npm lifecycle scripts off (NPM_CONFIG_IGNORE_SCRIPTS=true), so keep it to package installs. Empty skips install.
         required: false
         type: string
-        default: npm ci
+        default: npm ci --ignore-scripts
+      rebuild-command:
+        description: Shell command run after install, without the token, to run the install scripts that install skipped. Add a line per extra package directory, e.g. npm --prefix client rebuild. Empty skips it.
+        required: false
+        type: string
+        default: npm rebuild && npm run prepare --if-present
       test-command:
         description: Shell command that runs tests in working-directory.
         required: false
@@ -31,10 +36,10 @@ on:
 
 # packages: read lets the install step pull @tonywritescode/* from GitHub Packages
 # with this job's GITHUB_TOKEN. A reusable workflow cannot exceed its caller, so
-# the caller must grant packages: read too, or the run fails to start.
+# the caller must grant packages: read too, or the run fails to start. No
+# actions: write: the token can't write to Actions, and cache saves don't need it.
 permissions:
   contents: read
-  actions: write
   packages: read
 
 jobs:
@@ -119,6 +124,9 @@ jobs:
           INSTALL_COMMAND: ${{ inputs.install-command }}
           # Read by the .npmrc that setup-node wrote; only this step gets it.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # --ignore-scripts for every npm call here: no dependency script runs
+          # while the token is in the environment. "Run install scripts" runs them.
+          NPM_CONFIG_IGNORE_SCRIPTS: "true"
         run: |
           set -euo pipefail
           if [[ -z "${INSTALL_COMMAND//[[:space:]]/}" ]]; then
@@ -126,6 +134,19 @@ jobs:
             exit 0
           fi
           bash -euo pipefail -c "$INSTALL_COMMAND"
+
+      - name: Run install scripts
+        if: success() && inputs.install-command != '' && inputs.rebuild-command != ''
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          REBUILD_COMMAND: ${{ inputs.rebuild-command }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${REBUILD_COMMAND//[[:space:]]/}" ]]; then
+            echo "rebuild-command is empty; skipping"
+            exit 0
+          fi
+          bash -euo pipefail -c "$REBUILD_COMMAND"
 
       - name: Test
         working-directory: ${{ inputs.working-directory }}

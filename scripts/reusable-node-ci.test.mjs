@@ -84,7 +84,10 @@ test('shared workflows default to vars.CI_RUNNER, falling back to ubuntu-latest'
 // GitHub Packages: @tonywritescode/* installs with the job's own GITHUB_TOKEN.
 // No PAT, no org secret, no secrets input; everything else stays on npmjs.
 
-test('workflow permissions are exactly contents: read, actions: write, packages: read', () => {
+// The job token can't write to Actions, so a dependency's install script that
+// reads it gets at most contents: read + packages: read. Cache saves don't
+// depend on actions: write (they follow cache-mode and the trigger).
+test('workflow permissions are exactly contents: read, packages: read', () => {
   const block = yaml.match(/^permissions:\n((?:  .*\n)+)/m);
   assert.ok(block, 'workflow has a top-level permissions block');
   const perms = Object.fromEntries(
@@ -93,7 +96,7 @@ test('workflow permissions are exactly contents: read, actions: write, packages:
       .split('\n')
       .map((line) => line.trim().split(/:\s*/)),
   );
-  assert.deepEqual(perms, { contents: 'read', actions: 'write', packages: 'read' });
+  assert.deepEqual(perms, { contents: 'read', packages: 'read' });
 });
 
 test('jobs do not override or widen permissions', () => {
@@ -112,6 +115,18 @@ test('setup-node sends only @tonywritescode to GitHub Packages', () => {
   assert.match(text, /^\s*scope:\s*['"]?@tonywritescode['"]?\s*$/m);
 });
 
+function inputDefault(name) {
+  const m = yaml.match(new RegExp(`^      ${name}:\\n((?:        .*\\n)+)`, 'm'));
+  assert.ok(m, `input "${name}" exists`);
+  const d = m[1].match(/^\s*default:\s*(.*)$/m);
+  assert.ok(d, `input "${name}" has a default`);
+  return d[1].trim();
+}
+
+test('install-command defaults to npm ci --ignore-scripts', () => {
+  assert.equal(inputDefault('install-command'), 'npm ci --ignore-scripts');
+});
+
 test('install step gets NODE_AUTH_TOKEN from the job GITHUB_TOKEN', () => {
   assert.match(
     step('Install dependencies'),
@@ -119,19 +134,62 @@ test('install step gets NODE_AUTH_TOKEN from the job GITHUB_TOKEN', () => {
   );
 });
 
-test('only the install step carries the token, and nothing prints it', () => {
-  const holders = steps().filter((s) => /NODE_AUTH_TOKEN:\s*\$\{\{/.test(s.text));
-  assert.deepEqual(holders.map((s) => s.name), ['Install dependencies']);
-  assert.doesNotMatch(yaml, /(echo|printf|cat)[^\n]*NODE_AUTH_TOKEN/);
-  assert.doesNotMatch(yaml, /secrets\.(?!GITHUB_TOKEN\b)[A-Za-z_]/);
+test('install step runs with --ignore-scripts, whatever install-command says', () => {
+  // npm reads NPM_CONFIG_IGNORE_SCRIPTS as --ignore-scripts for every npm call in
+  // the step, so a caller's `npm ci && npm --prefix client ci` is covered too.
+  assert.match(step('Install dependencies'), /^\s*NPM_CONFIG_IGNORE_SCRIPTS:\s*["']true["']\s*$/m);
 });
 
-test('README tells node-ci callers to grant packages: read', () => {
+test('install scripts run in the next step, without the token', () => {
+  const names = steps().map((s) => s.name);
+  assert.equal(
+    names[names.indexOf('Install dependencies') + 1],
+    'Run install scripts',
+    '"Run install scripts" follows "Install dependencies"',
+  );
+  const text = step('Run install scripts');
+  assert.doesNotMatch(text, /NODE_AUTH_TOKEN|GITHUB_TOKEN|github\.token|secrets\./);
+  assert.doesNotMatch(text, /IGNORE_SCRIPTS|ignore-scripts/i);
+  assert.match(text, /^\s*REBUILD_COMMAND:\s*\$\{\{\s*inputs\.rebuild-command\s*\}\}\s*$/m);
+  assert.match(text, /^\s*working-directory:\s*\$\{\{\s*inputs\.working-directory\s*\}\}\s*$/m);
+  assert.match(text, /^\s*if:\s*success\(\) && inputs\.install-command != '' && inputs\.rebuild-command != ''\s*$/m);
+});
+
+test('rebuild-command defaults to npm rebuild plus any prepare script', () => {
+  assert.equal(inputDefault('rebuild-command'), 'npm rebuild && npm run prepare --if-present');
+});
+
+test('only the install step carries the token, and nothing echoes or writes it', () => {
+  const holders = steps().filter((s) => /NODE_AUTH_TOKEN:\s*\$\{\{/.test(s.text));
+  assert.deepEqual(holders.map((s) => s.name), ['Install dependencies']);
+  assert.equal(
+    (yaml.match(/secrets\.GITHUB_TOKEN|github\.token/g) ?? []).length,
+    1,
+    'the job token is referenced exactly once',
+  );
+  assert.doesNotMatch(yaml, /secrets\.(?!GITHUB_TOKEN\b)[A-Za-z_]/);
+  for (const s of steps()) {
+    const run = s.text.slice(s.text.search(/^\s*run:/m) >>> 0);
+    assert.doesNotMatch(run, /(echo|printf|cat|tee)[^\n]*(NODE_AUTH_TOKEN|_authToken)/, `${s.name} prints the token`);
+    assert.doesNotMatch(run, /(NODE_AUTH_TOKEN|_authToken)[^\n]*>/, `${s.name} writes the token to a file`);
+    assert.doesNotMatch(run, /GITHUB_(ENV|OUTPUT|STATE)[^\n]*TOKEN|TOKEN[^\n]*GITHUB_(ENV|OUTPUT|STATE)/, `${s.name} exports the token`);
+    assert.doesNotMatch(run, /npm\s+config\s+set|\.npmrc/, `${s.name} writes npm config`);
+  }
+});
+
+test('README: least-privilege caller permissions, no --ignore-scripts workaround', () => {
   const readme = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
-  const section = readme.slice(readme.indexOf('### Node CI'), readme.indexOf('### Python CI'));
-  assert.match(section, /packages: read/);
+  const node = readme.slice(readme.indexOf('### Node CI'), readme.indexOf('### Python CI'));
+  assert.match(node, /packages: read/);
+  assert.match(node, /rebuild-command/);
+  assert.doesNotMatch(readme, /If you don't need them, `npm ci --ignore-scripts`/);
   const example = readme.slice(readme.indexOf('### Example caller'));
-  assert.match(example, /^permissions:\n  contents: read\n  actions: write\n  packages: read\n/m);
+  assert.match(example, /^permissions:\n  contents: read\n  packages: read\n\n/m);
+  const who = readme.indexOf('### Who can call them');
+  assert.notEqual(who, -1, 'README has "Who can call them"');
+  const callers = readme.slice(who, readme.indexOf('\n### ', who + 1));
+  assert.match(callers, /^permissions:\n  contents: read\n  packages: read\n```/m);
+  assert.doesNotMatch(callers, /actions: write`? is what stores/);
 });
 
 // reusable-ci.yml (getflow.chat) has no permissions block: it inherits the

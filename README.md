@@ -272,16 +272,15 @@ uses: tonywritescode/.github/.github/workflows/reusable-dokku-deploy.yml@main
 
 Pin `@main` to a commit SHA or tag when a caller should stay on a reviewed revision of these workflows. The examples below track `main`.
 
-The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. Put this on the caller so CI can save caches and install private packages, and the deploy job cannot write to GitHub:
+The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. For Node CI and deploy, give the caller only this, so `GITHUB_TOKEN` can read the code and private packages but can't write to Actions or anything else:
 
 ```yaml
 permissions:
   contents: read
-  actions: write
   packages: read
 ```
 
-`actions: write` is what stores the dependency cache. `packages: read` is what installs `@tonywritescode/*` from GitHub Packages. `reusable-node-ci.yml` asks for all three, so a caller of it that leaves `packages: read` out fails before the job starts. The deploy workflow itself asks only for `contents: read`.
+`packages: read` is what installs `@tonywritescode/*` from GitHub Packages. `reusable-node-ci.yml` asks for exactly these two, so a caller of it that leaves `packages: read` out fails before the job starts. Saving the dependency cache does not need `actions: write`; whether a run can save follows the trigger (and `cache-mode`). The deploy workflow itself asks only for `contents: read`. `reusable-python-ci.yml` still asks for `actions: write`, so a Python CI caller keeps `actions: write` for now.
 
 ### Secrets
 
@@ -361,26 +360,32 @@ Dokku keeps the previous image and has no `ps:rollback` command. Re-running the 
 | Input | Default |
 | --- | --- |
 | `node-version` | `24` |
-| `install-command` | `npm ci` |
+| `install-command` | `npm ci --ignore-scripts` |
+| `rebuild-command` | `npm rebuild && npm run prepare --if-present` |
 | `test-command` | `npm test` |
 | `working-directory` | `.` |
 | `runs_on` | `"ubuntu-latest"` |
 
-`npm ci` needs `package-lock.json`. For other package managers, override the install command, for example `pnpm install --frozen-lockfile` or `yarn install --frozen-lockfile`. The commands are shell, and they come from the caller workflow file. An empty `install-command` skips install. `working-directory` must stay inside the repository.
+`npm ci` needs `package-lock.json`. For other package managers, override the install and rebuild commands, for example `pnpm install --frozen-lockfile` with `pnpm rebuild`. The commands are shell, and they come from the caller workflow file. An empty `install-command` skips install and rebuild; an empty `rebuild-command` skips only the rebuild. `working-directory` must stay inside the repository.
 
-Cache hits need the caller to grant `actions: write`. A read-only token still runs the tests; it does not save a new cache entry.
+The cache needs no extra permission. Runs from triggers that GitHub treats as untrusted restore but don't save.
 
 #### GitHub Packages
 
-`@tonywritescode/*` packages (for example `@tonywritescode/auth-express`) install from GitHub Packages; everything else still comes from npmjs. `actions/setup-node` writes an `.npmrc` with `registry-url: https://npm.pkg.github.com` for the `@tonywritescode` scope only, and the install step gets the job's own `GITHUB_TOKEN` as `NODE_AUTH_TOKEN`. There is no PAT, no org secret and no `secrets:` to pass. The test step does not get the token.
+`@tonywritescode/*` packages (for example `@tonywritescode/auth-express`) install from GitHub Packages; everything else still comes from npmjs. `actions/setup-node` writes an `.npmrc` with `registry-url: https://npm.pkg.github.com` for the `@tonywritescode` scope only. There is no PAT, no org secret and no `secrets:` to pass.
+
+Install runs in two steps, so that no dependency's install script runs while the token is in the environment:
+
+1. **Install dependencies** gets the job's own `GITHUB_TOKEN` as `NODE_AUTH_TOKEN` and runs `install-command` with `NPM_CONFIG_IGNORE_SCRIPTS=true`, which is `--ignore-scripts` for every npm command in it. Keep `install-command` to package installs: it runs with the token. Move anything else, such as `npx prisma generate`, to `rebuild-command` or `test-command`.
+2. **Run install scripts** runs `rebuild-command` without the token. The default, `npm rebuild && npm run prepare --if-present`, runs what `npm ci` would have run: every dependency's install scripts and the project's own `preinstall`, `install`, `postinstall` and `prepare`. If `install-command` installs more than one directory, rebuild each one, for example `npm rebuild && npm run prepare --if-present && npm --prefix client rebuild`.
+
+The test step does not get the token either.
 
 For this to work:
 
-1. The calling workflow or job grants `packages: read` (with `contents: read` and `actions: write`). The workflow requests `packages: read`, and a reusable workflow cannot get more than its caller grants, so a caller without it fails to start, even when it uses no private package.
+1. The calling workflow or job grants `contents: read` and `packages: read`, and nothing more. The workflow requests both, and a reusable workflow cannot get more than its caller grants, so a caller without `packages: read` fails to start, even when it uses no private package.
 2. The package's settings (Package settings → Manage Actions access) give the calling repository read access. Tony grants this per repository.
 3. The caller pins `uses: tonywritescode/.github/.github/workflows/reusable-node-ci.yml@<sha>` to a commit that includes this change.
-
-The install command runs with that token in its environment, and so do the install scripts of every dependency. If you don't need them, `npm ci --ignore-scripts` keeps third-party scripts away from it.
 
 ### Python CI
 
@@ -410,7 +415,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
   packages: read
 
 jobs:
@@ -418,7 +422,8 @@ jobs:
     uses: tonywritescode/.github/.github/workflows/reusable-node-ci.yml@main
     with:
       node-version: "24"
-      install-command: npm ci
+      install-command: npm ci --ignore-scripts
+      rebuild-command: npm rebuild && npm run prepare --if-present
       test-command: npm test
       working-directory: .
 
