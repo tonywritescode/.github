@@ -17,6 +17,9 @@
 # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
 # Installs go through actions/npm-ci, which reuses a self-hosted runner's last
 # node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).
+# @tonywritescode/* installs from GitHub Packages with the job's GITHUB_TOKEN.
+# This workflow inherits the caller's permissions: a caller with an explicit
+# permissions block must include packages: read.
 # =============================================================================
 
 name: CI
@@ -58,7 +61,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
+          # Only @tonywritescode goes to GitHub Packages; the rest stays on npmjs.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: install
       - if: ${{ inputs.has_prisma }}
@@ -80,7 +88,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
+          # Only @tonywritescode goes to GitHub Packages; the rest stays on npmjs.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: install
       - if: ${{ inputs.has_prisma }}
@@ -103,7 +116,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node_version }}
+          # Only @tonywritescode goes to GitHub Packages; the rest stays on npmjs.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: install
           directory: client

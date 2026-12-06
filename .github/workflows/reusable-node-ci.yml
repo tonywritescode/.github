@@ -29,9 +29,13 @@ on:
         type: string
         default: ''
 
+# packages: read lets the install step pull @tonywritescode/* from GitHub Packages
+# with this job's GITHUB_TOKEN. A reusable workflow cannot exceed its caller, so
+# the caller must grant packages: read too, or the run fails to start.
 permissions:
   contents: read
   actions: write
+  packages: read
 
 jobs:
   # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
@@ -82,6 +86,10 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
+          # Writes $RUNNER_TEMP/.npmrc that sends only @tonywritescode to GitHub
+          # Packages; every other package still resolves from the default registry.
+          registry-url: https://npm.pkg.github.com
+          scope: '@tonywritescode'
 
       - name: Prepare cache directories
         if: runner.environment == 'github-hosted'
@@ -109,6 +117,8 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           INSTALL_COMMAND: ${{ inputs.install-command }}
+          # Read by the .npmrc that setup-node wrote; only this step gets it.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [[ -z "${INSTALL_COMMAND//[[:space:]]/}" ]]; then

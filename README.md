@@ -129,6 +129,13 @@ Installs use [`actions/npm-ci`](#actionsnpm-ci--npm-ci-with-reuse-on-self-hosted
 on a self-hosted runner, a job reuses that runner's last `node_modules` when nothing
 changed, instead of a fresh `npm ci`.
 
+Every `setup-node` step points the `@tonywritescode` scope (and only that scope) at
+GitHub Packages, and the install step reads it with the job's own `GITHUB_TOKEN`
+as `NODE_AUTH_TOKEN`. There is no PAT or secret to pass. This workflow has no
+`permissions` block, so it uses the caller's token as it is: a caller that sets
+`permissions` must include `packages: read` to install `@tonywritescode/*`. See
+[GitHub Packages](#github-packages).
+
 ## Runners
 
 Every reusable workflow takes `runs_on` (JSON). Left empty, it resolves to:
@@ -265,15 +272,16 @@ uses: tonywritescode/.github/.github/workflows/reusable-dokku-deploy.yml@main
 
 Pin `@main` to a commit SHA or tag when a caller should stay on a reviewed revision of these workflows. The examples below track `main`.
 
-The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. Put this on the caller so CI can save caches and the deploy job cannot write to GitHub:
+The called workflow can only reduce the caller's `GITHUB_TOKEN` permissions. Put this on the caller so CI can save caches and install private packages, and the deploy job cannot write to GitHub:
 
 ```yaml
 permissions:
   contents: read
   actions: write
+  packages: read
 ```
 
-`actions: write` is what stores the dependency cache. The deploy workflow itself asks only for `contents: read`.
+`actions: write` is what stores the dependency cache. `packages: read` is what installs `@tonywritescode/*` from GitHub Packages. `reusable-node-ci.yml` asks for all three, so a caller of it that leaves `packages: read` out fails before the job starts. The deploy workflow itself asks only for `contents: read`.
 
 ### Secrets
 
@@ -362,6 +370,18 @@ Dokku keeps the previous image and has no `ps:rollback` command. Re-running the 
 
 Cache hits need the caller to grant `actions: write`. A read-only token still runs the tests; it does not save a new cache entry.
 
+#### GitHub Packages
+
+`@tonywritescode/*` packages (for example `@tonywritescode/auth-express`) install from GitHub Packages; everything else still comes from npmjs. `actions/setup-node` writes an `.npmrc` with `registry-url: https://npm.pkg.github.com` for the `@tonywritescode` scope only, and the install step gets the job's own `GITHUB_TOKEN` as `NODE_AUTH_TOKEN`. There is no PAT, no org secret and no `secrets:` to pass. The test step does not get the token.
+
+For this to work:
+
+1. The calling workflow or job grants `packages: read` (with `contents: read` and `actions: write`). The workflow requests `packages: read`, and a reusable workflow cannot get more than its caller grants, so a caller without it fails to start, even when it uses no private package.
+2. The package's settings (Package settings → Manage Actions access) give the calling repository read access. Tony grants this per repository.
+3. The caller pins `uses: tonywritescode/.github/.github/workflows/reusable-node-ci.yml@<sha>` to a commit that includes this change.
+
+The install command runs with that token in its environment, and so do the install scripts of every dependency. If you don't need them, `npm ci --ignore-scripts` keeps third-party scripts away from it.
+
 ### Python CI
 
 `python-ci.yml` is the same shape for Python. The cache covers the pip, Poetry, uv, and pipenv download directories, not virtualenvs.
@@ -391,6 +411,7 @@ on:
 permissions:
   contents: read
   actions: write
+  packages: read
 
 jobs:
   ci:
