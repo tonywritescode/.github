@@ -482,3 +482,5 @@ jobs:
 Swap `node-ci.yml` for `python-ci.yml` and set `python-version`, `install-command`, and `test-command` for a Python app. A monorepo can call either workflow more than once with a different `working-directory`.
 
 In the caller repository, create a `production` environment and add required reviewers when a person should approve the deploy. That approval is the environment protection rule; this repository does not bypass it.
+
+<!-- grok review OpenBao live check, 8 Dec 2026; throwaway PR, do not merge -->
