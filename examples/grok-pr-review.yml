@@ -13,12 +13,13 @@ concurrency:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
+  # The job reads the xAI key from OpenBao with its GitHub OIDC token.
+  id-token: write
 
 jobs:
   grok-review:
     uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
     secrets:
-      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-      GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
       HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
       ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}
