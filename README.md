@@ -45,6 +45,8 @@ concurrency:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
+  id-token: write
 
 jobs:
   grok-review:
@@ -54,21 +56,25 @@ jobs:
 
 See `examples/grok-pr-review.yml` for a ready-to-copy file.
 
+### xAI key (OpenBao)
+
+There is no `XAI_API_KEY` secret. The job joins the tailnet as `tag:ci-review` and
+reads the key from OpenBao, using its GitHub OIDC token for both logins, so the caller
+must grant `id-token: write`. It needs a Linux runner. Callers that still pass
+`XAI_API_KEY` or `GROK_API_KEY` by name must drop them: GitHub rejects undeclared secrets.
+
 ### Secrets (org-level recommended)
 
 | Secret | Purpose |
 |---|---|
-| `XAI_API_KEY` (or `GROK_API_KEY`) | xAI chat completions |
 | `HIVE_API_KEY` (or `ARC_REVIEW_KEY`) | Company-scoped Hive key (`Bearer arc_…`) |
 
-Set these as **organization secrets** with visibility **All repositories** (or explicitly include each consumer).
+Set this as an **organization secret** with visibility **All repositories** (or explicitly include each consumer).
 
 Callers should pass secrets by name (not only `secrets: inherit`) so named `workflow_call` secrets are populated:
 
 ```yaml
 secrets:
-  XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-  GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
   HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
   ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}
 ```
@@ -87,7 +93,7 @@ secrets:
 | Input | Default | Meaning |
 |---|---|---|
 | `runs_on` | _(empty)_ | JSON `runs-on` value; see [Runners](#runners) |
-| `scripts_ref` | `main` | Ref of this repo for the Python review scripts |
+| `scripts_ref` | `main` | Ref of this repo for the review scripts. A new review fails unless it is `main` |
 | `hive_repository` | _(empty)_ | Hive scope override when GitHub owner ≠ indexed owner (e.g. `tonycodes/gitdocs`) |
 
 ## Access
@@ -159,7 +165,8 @@ So callers normally pass nothing. Pass `runs_on` only to override, for example
 The shared CI jobs (`reusable-ci`, `reusable-node-ci`, `reusable-release`,
 `reusable-grok-pr-review`) use `vars.CI_RUNNER` instead of `vars.RUNS_ON`, falling
 back to `"ubuntu-latest"` (GitHub-hosted Linux) when it is unset. Set the org
-variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them all to the Mac.
+variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them to the Mac, except
+`reusable-grok-pr-review`, which fails there: pass it `runs_on: '"ubuntu-latest"'`.
 `reusable-dokku-deploy` and `reusable-python-ci` still use `vars.RUNS_ON` (the Mac).
 
 ## Pinning

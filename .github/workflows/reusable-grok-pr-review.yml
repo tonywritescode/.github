@@ -10,6 +10,8 @@
 #   permissions:
 #     contents: read
 #     pull-requests: write
+#     actions: read
+#     id-token: write
 #   jobs:
 #     grok-review:
 #       uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
@@ -17,11 +19,14 @@
 #       with:
 #         runs_on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}
 #
-# Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
+# Linux runners only: the job joins the tailnet. If org variable CI_RUNNER points at the
+# Mac, pass runs_on: '"ubuntu-latest"'.
 #
 # Required secrets (org or repo; passed via secrets: inherit):
-#   XAI_API_KEY (or GROK_API_KEY)
 #   HIVE_API_KEY (or ARC_REVIEW_KEY)
+#
+# The xAI key is not a GitHub secret. The job joins the tailnet and reads it from OpenBao
+# with its GitHub OIDC token, so the caller must grant id-token: write.
 #
 # Optional vars on the caller repo:
 #   GROK_PR_REVIEW_ENABLED=false
@@ -32,11 +37,11 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux) for trusted events, "ubuntu-latest" for fork PRs. Must be a Linux runner.'
         type: string
         default: ''
       scripts_ref:
-        description: Ref of tonywritescode/.github to load review scripts from
+        description: Ref of tonywritescode/.github to load review scripts from. A new review needs main.
         type: string
         default: main
       hive_repository:
@@ -46,20 +51,10 @@ on:
         type: string
         default: ""
     secrets:
-      XAI_API_KEY:
-        required: false
-      GROK_API_KEY:
-        required: false
       HIVE_API_KEY:
         required: false
       ARC_REVIEW_KEY:
         required: false
-
-permissions:
-  contents: read
-  pull-requests: write
-  # Read earlier runs of this workflow and their result artifact (skip unchanged).
-  actions: read
 
 jobs:
   grok-review:
@@ -67,7 +62,27 @@ jobs:
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      # Read earlier runs of this workflow and their result artifact (skip unchanged).
+      actions: read
+      # GitHub OIDC token for the tailnet and OpenBao logins.
+      id-token: write
     steps:
+      # First, and unconditional: any script in this job can request an OIDC token, and
+      # the OpenBao role trusts this workflow at @main, so no other ref's scripts may run.
+      - name: Refuse non-main review scripts
+        id: guard
+        env:
+          SCRIPTS_REF: ${{ inputs.scripts_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$SCRIPTS_REF" != "main" ]; then
+            echo "::error::scripts_ref must be main: review scripts from another ref must not get the xAI key."
+            exit 1
+          fi
+
       - name: Checkout review scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -82,8 +97,6 @@ jobs:
       - name: Resolve secrets
         id: key
         env:
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
           HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
           ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}
           ENABLED: ${{ vars.GROK_PR_REVIEW_ENABLED }}
@@ -95,23 +108,14 @@ jobs:
             echo "Grok PR review disabled via GROK_PR_REVIEW_ENABLED=false"
             exit 0
           fi
-          XKEY="${XAI_API_KEY:-${GROK_API_KEY:-}}"
           HKEY="${HIVE_API_KEY:-${ARC_REVIEW_KEY:-}}"
-          if [ -z "$XKEY" ]; then
-            echo "::error::Missing XAI_API_KEY (or GROK_API_KEY). Set as an org or repo Actions secret."
-            exit 1
-          fi
           if [ -z "$HKEY" ] && [ "${ALLOW_WITHOUT_HIVE:-}" != "true" ]; then
             echo "::error::Missing HIVE_API_KEY (or ARC_REVIEW_KEY). Required for Hive-backed Grok review."
             exit 1
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "::add-mask::$XKEY"
           [ -n "$HKEY" ] && echo "::add-mask::$HKEY"
-          {
-            echo "xai_key=$XKEY"
-            echo "hive_key=$HKEY"
-          } >> "$GITHUB_OUTPUT"
+          echo "hive_key=$HKEY" >> "$GITHUB_OUTPUT"
 
       - name: Collect PR diff and files
         if: steps.key.outputs.skip != 'true'
@@ -155,10 +159,36 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --branch "$HEAD_REF" \
             --run-id "$GITHUB_RUN_ID" --out-dir "$RUNNER_TEMP"
 
+      # On the Mac, the next step would re-register the Mac's own tailnet node as
+      # tag:ci-review and log it out when the job ends.
+      - name: Refuse non-Linux runners
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true' && runner.os != 'Linux'
+        run: |
+          echo "::error::The Grok review joins the tailnet, so it needs a Linux runner. Set runs_on to '\"ubuntu-latest\"'."
+          exit 1
+
+      - name: Join the tailnet
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          # Not secrets: the client id and audience of the Tailscale workload identity
+          # (GitHub OIDC). No Tailscale secret is stored.
+          oauth-client-id: TQ1LjdGv1921CNTRL-kxpmEX6mm821CNTRL
+          audience: api.tailscale.com/TQ1LjdGv1921CNTRL-kxpmEX6mm821CNTRL
+          tags: tag:ci-review
+
+      - name: Read the xAI key from OpenBao
+        if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
+        env:
+          BAO_ROLE: grok-review-ci
+        run: |
+          set -euo pipefail
+          OUT_FILE="$RUNNER_TEMP/xai-key" TOKEN_FILE="$RUNNER_TEMP/bao-token" \
+            bash _tony_grok_review/scripts/grok-pr-review/bao_xai_key.sh
+
       - name: Ask Grok (with Hive context)
         if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
         env:
-          XAI_API_KEY: ${{ steps.key.outputs.xai_key }}
           HIVE_API_KEY: ${{ steps.key.outputs.hive_key }}
           GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE: ${{ vars.GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE }}
           GROK_REVIEW_MODEL: ${{ vars.GROK_REVIEW_MODEL }}
@@ -176,6 +206,9 @@ jobs:
           if [ -n "${HIVE_REPOSITORY}" ]; then
             set -- "$@" --hive-repo "${HIVE_REPOSITORY}"
           fi
+          # Only this step gets the key.
+          XAI_API_KEY="$(cat "$RUNNER_TEMP/xai-key")"
+          export XAI_API_KEY
           python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review.py \
             "$@" \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
@@ -231,3 +264,12 @@ jobs:
             echo "::error::The last review of these same changes reported ${PRIOR_BUGS} bug(s): ${PRIOR_RUN}"
             exit 1
           fi
+
+      # The token is normally revoked right after the key is read; this covers a
+      # script that died early. It never fails the job.
+      - name: Revoke the OpenBao token and remove the key
+        if: always() && steps.guard.outcome == 'success'
+        run: |
+          TOKEN_FILE="$RUNNER_TEMP/bao-token" \
+            bash _tony_grok_review/scripts/grok-pr-review/bao_xai_key.sh revoke || true
+          rm -f "$RUNNER_TEMP/xai-key" || true

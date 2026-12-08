@@ -1,7 +1,8 @@
 # Org-wide Grok PR review. The org ruleset "Default branch protection" requires
 # this workflow on every repository's default branch, so no repository needs its
 # own caller. It runs in the context of the pull request's repository, with that
-# repository's (org) secrets.
+# repository's (org) Hive secret. The xAI key comes from OpenBao, which needs
+# id-token: write.
 #
 # Public repositories cannot use the self-hosted runners, so they run on
 # ubuntu-latest; private repositories use the org default (vars.CI_RUNNER).
@@ -22,6 +23,7 @@ permissions:
   contents: read
   pull-requests: write
   actions: read
+  id-token: write
 
 jobs:
   grok-review:
@@ -34,7 +36,5 @@ jobs:
       # reusable default (vars.CI_RUNNER).
       runs_on: ${{ !github.event.repository.private && '"ubuntu-latest"' || '' }}
     secrets:
-      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-      GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
       HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
       ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}

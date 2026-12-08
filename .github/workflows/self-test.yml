@@ -42,7 +42,7 @@ jobs:
             -ignore 'unexpected key "queue" for "concurrency" section' \
             -ignore 'property "workflow_(repository|sha)" is not defined'
       - name: shellcheck
-        run: shellcheck actions/*/*.sh
+        run: shellcheck actions/*/*.sh scripts/grok-pr-review/*.sh
       # Reusable workflows are exempt from the org's SHA-pinning rule; actions are not.
       - name: Every action reference is pinned to a full commit SHA
         run: |
@@ -74,5 +74,7 @@ jobs:
         run: bash actions/npm-ci/test.sh
       - name: Grok review reuse
         run: python3 -m unittest discover -s scripts/grok-pr-review -p 'test_*.py' -v
+      - name: Grok review key from OpenBao
+        run: bash scripts/grok-pr-review/test_bao_xai_key.sh
       - name: reusable-node-ci and reusable-ci guards (cache, runners, GitHub Packages)
         run: node --test scripts/reusable-node-ci.test.mjs
