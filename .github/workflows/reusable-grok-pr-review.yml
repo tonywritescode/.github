@@ -19,8 +19,11 @@
 #       with:
 #         runs_on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}
 #
-# Linux runners only: the job joins the tailnet. If org variable CI_RUNNER points at the
-# Mac, pass runs_on: '"ubuntu-latest"'.
+# Runner: runs_on if given, else vars.CI_RUNNER, then vars.RUNS_ON, then "ubuntu-latest"
+# (fork PRs always get "ubuntu-latest"). Both vars are JSON: a quoted label such as
+# '"starsling-ubuntu-26.04-2"' or a list such as '["self-hosted","linux"]'.
+# Linux runners only: the job joins the tailnet. If the resolved var points at the
+# Mac, pass runs_on: '"ubuntu-latest"' (or another Linux runner).
 #
 # Required secrets (org or repo; passed via secrets: inherit):
 #   HIVE_API_KEY (or ARC_REVIEW_KEY)
@@ -37,7 +40,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux) for trusted events, "ubuntu-latest" for fork PRs. Must be a Linux runner.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER, then vars.RUNS_ON, then "ubuntu-latest" (GitHub-hosted Linux) for trusted events; "ubuntu-latest" for fork PRs. Both vars are JSON (a quoted label or a list). Must be a Linux runner.'
         type: string
         default: ''
       scripts_ref:
@@ -60,7 +63,7 @@ jobs:
   grok-review:
     name: Grok review
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || vars.RUNS_ON || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
     timeout-minutes: 20
     permissions:
       contents: read

@@ -75,7 +75,11 @@ test('shared workflows default to vars.CI_RUNNER, falling back to ubuntu-latest'
       fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)),
       'utf8',
     );
-    assert.ok(text.includes(`vars.CI_RUNNER || '"ubuntu-latest"'`), `${name} uses vars.CI_RUNNER`);
+    const fallback =
+      name === 'reusable-grok-pr-review.yml'
+        ? `vars.CI_RUNNER || vars.RUNS_ON || '"ubuntu-latest"'`
+        : `vars.CI_RUNNER || '"ubuntu-latest"'`;
+    assert.ok(text.includes(fallback), `${name} uses ${fallback}`);
     assert.ok(!text.includes('RUNS_ON_POOL'), `${name} does not mention RUNS_ON_POOL`);
     assert.ok(!text.includes('"ARM64"'), `${name} does not mention "ARM64"`);
   }
