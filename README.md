@@ -167,6 +167,9 @@ The shared CI jobs (`reusable-ci`, `reusable-node-ci`, `reusable-release`,
 back to `"ubuntu-latest"` (GitHub-hosted Linux) when it is unset. Set the org
 variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them to the Mac, except
 `reusable-grok-pr-review`, which fails there: pass it `runs_on: '"ubuntu-latest"'`.
+When `CI_RUNNER` is unset, `reusable-grok-pr-review` falls back to `vars.RUNS_ON`
+before `"ubuntu-latest"`, so that `RUNS_ON` must name a Linux runner; a repo whose
+`RUNS_ON` is the Mac still needs a Linux `CI_RUNNER` or a `runs_on` override.
 `reusable-dokku-deploy` and `reusable-python-ci` still use `vars.RUNS_ON` (the Mac).
 
 ## Pinning
