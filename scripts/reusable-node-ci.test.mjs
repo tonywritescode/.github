@@ -99,6 +99,41 @@ test('the release job runs on the literal StarSling label, never a variable', ()
 // The job token can't write to Actions, so a dependency's install script that
 // reads it gets at most contents: read + packages: read. Cache saves don't
 // depend on actions: write (they follow cache-mode and the trigger).
+const workflowText = (name) =>
+  readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), 'utf8');
+
+test('the Dokku deploy runs only where DEPLOY_RUNS_ON says, never an input or RUNS_ON', () => {
+  const lines = workflowText('reusable-dokku-deploy.yml').split('\n').filter((l) => /^\s+runs-on:/.test(l));
+  assert.deepEqual(lines, [
+    `    runs-on: \${{ fromJSON(vars.DEPLOY_RUNS_ON || '"starsling-ubuntu-26.04-2"') }}`,
+  ]);
+});
+
+test('self-test fails closed for fork PRs: a guard job, and the checks stop before checkout', () => {
+  const text = workflowText('self-test.yml');
+  const job = (name) => {
+    const start = text.indexOf(`\n  ${name}:\n`);
+    assert.ok(start > -1, `no job ${name}`);
+    const rest = text.slice(start + 1);
+    const next = rest.slice(1).search(/\n  [a-z][a-z0-9-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+  const guard = job('guard');
+  assert.match(guard, /permissions: \{\}/);
+  assert.ok(!guard.includes('actions/checkout'), 'the guard checks out nothing');
+  assert.ok(!/^    if:/m.test(guard), 'the guard always runs');
+  assert.match(guard, /HEAD_REPO: \$\{\{ github\.event\.pull_request\.head\.repo\.full_name \}\}/);
+  assert.match(guard, /"\$\{HEAD_REPO\}" != "\$\{REPO\}"[\s\S]*exit 1/);
+  for (const name of ['lint', 'test']) {
+    const body = job(name);
+    assert.match(body, /^    needs: guard$/m, `${name} needs guard`);
+    assert.match(body, /^    if: \$\{\{ !cancelled\(\) \}\}$/m, `${name} still runs (and fails) when guard fails`);
+    const stop = body.indexOf("if: needs.guard.result != 'success'");
+    const checkout = body.indexOf('actions/checkout');
+    assert.ok(stop > -1 && checkout > stop, `${name} stops before checkout`);
+  }
+});
+
 test('workflow permissions are exactly contents: read, packages: read', () => {
   const block = yaml.match(/^permissions:\n((?:  .*\n)+)/m);
   assert.ok(block, 'workflow has a top-level permissions block');

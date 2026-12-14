@@ -1,5 +1,11 @@
 # Checks this repo's own workflows, actions and scripts. Runs on CI_RUNNER, default
-# StarSling (the StarSling pool serves this public repo); skipped for fork PRs.
+# StarSling (the StarSling pool serves this public repo).
+#
+# Fork PRs fail closed: this repo is public, so anyone can open one, and fork code
+# must not run on StarSling. The `guard` job runs no PR code and fails for a fork
+# PR. lint and test (the required checks) need it and still run when it fails, but
+# their first step stops them before checkout. So a fork PR shows the required
+# checks red, never skipped (a skipped required check would count as passing).
 name: Self-test
 
 on:
@@ -12,12 +18,34 @@ permissions:
   contents: read
 
 jobs:
+  guard:
+    name: Same-repository PR
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Refuse fork PRs
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] && [ "${HEAD_REPO}" != "${REPO}" ]; then
+            echo "::error::PRs from forks do not run on this repository's runners (${HEAD_REPO})."
+            exit 1
+          fi
+
   lint:
     name: actionlint and shellcheck
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: guard
+    if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     timeout-minutes: 10
     steps:
+      - name: Stop unless the guard passed
+        if: needs.guard.result != 'success'
+        run: |
+          echo "::error::The guard job did not pass (fork PR or failure); nothing from this PR runs."
+          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -58,10 +86,16 @@ jobs:
 
   test:
     name: Script tests
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: guard
+    if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     timeout-minutes: 10
     steps:
+      - name: Stop unless the guard passed
+        if: needs.guard.result != 'success'
+        run: |
+          echo "::error::The guard job did not pass (fork PR or failure); nothing from this PR runs."
+          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
