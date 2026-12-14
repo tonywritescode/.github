@@ -1,0 +1,5 @@
+# Self-hosted runner labels written out in workflows (cursor-agent-dispatch.yml runs on a literal StarSling label so no
+# caller variable can move CURSOR_API_KEY to the Mac).
+self-hosted-runner:
+  labels:
+    - starsling-ubuntu-26.04-2

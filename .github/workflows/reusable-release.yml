@@ -13,7 +13,8 @@
 #         contents: write
 #       secrets: inherit
 #
-# Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
+# The release job holds contents: write, so it always runs on the literal StarSling
+# label starsling-ubuntu-26.04-2: no variable or input can move it to the Mac.
 # =============================================================================
 
 name: Release
@@ -22,7 +23,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Ignored: the release job always runs on the literal StarSling label starsling-ubuntu-26.04-2. Kept so existing callers stay valid. Jobs are skipped for fork PRs.'
         type: string
         default: ''
       node_version:
@@ -33,7 +34,8 @@ on:
 jobs:
   release:
     name: Tag and Release
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: starsling-ubuntu-26.04-2
     permissions:
       contents: write
     steps:

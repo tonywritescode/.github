@@ -29,7 +29,7 @@ on:
         type: string
         default: .
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "starsling-ubuntu-26.04-2"; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac). Jobs are skipped for fork PRs.'
         required: false
         type: string
         default: ''
@@ -46,7 +46,8 @@ jobs:
   # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
   test:
     name: Test
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     timeout-minutes: 12
     steps:
       - name: Checkout

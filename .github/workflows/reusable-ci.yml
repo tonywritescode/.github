@@ -11,9 +11,8 @@
 #         has_prisma: true
 #         has_client: true
 #
-# runs_on defaults to vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted
-# Linux) for same-repo PRs and pushes, and to ubuntu-latest for fork PRs,
-# so callers rarely need to pass it.
+# runs_on defaults to vars.CI_RUNNER (default "starsling-ubuntu-26.04-2"), so
+# callers rarely need to pass it. Every job is skipped for fork PRs.
 # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
 # Installs go through actions/npm-ci, which reuses a self-hosted runner's last
 # node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).
@@ -31,7 +30,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted Linux; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac) for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER (default "starsling-ubuntu-26.04-2"; set it to ''["self-hosted","tony-mac"]'' to run all shared jobs on the Mac). Jobs are skipped for fork PRs.'
         type: string
         default: ''
       node_version:
@@ -58,7 +57,8 @@ permissions:
 jobs:
   quality:
     name: Typecheck & Lint
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     steps:
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
@@ -93,7 +93,8 @@ jobs:
 
   test:
     name: Server Tests
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     steps:
       - uses: tonywritescode/.github/actions/npm-ci@9cfabb7e73953abbc25732e9b09306ed17d6486a # v1.0.0
         with:
@@ -125,8 +126,8 @@ jobs:
 
   client:
     name: Client Tests
-    if: ${{ inputs.has_client }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    if: ${{ inputs.has_client && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     defaults:
       run:
         working-directory: client

@@ -32,7 +32,7 @@ on:
         type: string
         default: production
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Ignored: the deploy holds DOKKU_SSH_KEY, so only the caller''s vars.DEPLOY_RUNS_ON may steer it (default starsling-ubuntu-26.04-2). Kept so existing callers stay valid. Jobs are skipped for fork PRs.'
         required: false
         type: string
         default: ''
@@ -58,7 +58,11 @@ concurrency:
 jobs:
   deploy:
     name: Deploy
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    # Holds DOKKU_SSH_KEY: only the caller's DEPLOY_RUNS_ON may steer it, never an
+    # input or the general RUNS_ON. fromJSON because the variable is stored as a
+    # JSON string ("starsling-ubuntu-26.04-2").
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"starsling-ubuntu-26.04-2"') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
     steps:
