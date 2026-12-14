@@ -24,7 +24,7 @@ on:
         type: string
         default: .
       runs_on:
-        description: 'Runner (JSON). Empty: vars.RUNS_ON for trusted events, "ubuntu-latest" for fork PRs.'
+        description: 'Runner (JSON). Empty: vars.RUNS_ON. Jobs are skipped for fork PRs.'
         required: false
         type: string
         default: ''
@@ -36,7 +36,8 @@ permissions:
 jobs:
   test:
     name: Test
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.RUNS_ON || '["self-hosted","tony-mac"]') || '"ubuntu-latest"')) }}
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.RUNS_ON || '["self-hosted","tony-mac"]') }}
     timeout-minutes: 30
     steps:
       - name: Checkout

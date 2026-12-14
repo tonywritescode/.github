@@ -64,7 +64,7 @@ test('test job timeout is 12 minutes or less', () => {
   assert.ok(Number(timeout[1]) <= 12, `job timeout ${timeout[1]} is 12 or less`);
 });
 
-test('shared workflows default to vars.CI_RUNNER, falling back to ubuntu-latest', () => {
+test('shared workflows default to vars.CI_RUNNER, falling back to StarSling', () => {
   for (const name of [
     'reusable-ci.yml',
     'reusable-node-ci.yml',
@@ -77,8 +77,8 @@ test('shared workflows default to vars.CI_RUNNER, falling back to ubuntu-latest'
     );
     const fallback =
       name === 'reusable-grok-pr-review.yml'
-        ? `vars.CI_RUNNER || vars.RUNS_ON || '"ubuntu-latest"'`
-        : `vars.CI_RUNNER || '"ubuntu-latest"'`;
+        ? `vars.CI_RUNNER || vars.RUNS_ON || '"starsling-ubuntu-26.04-2"'`
+        : `vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"'`;
     assert.ok(text.includes(fallback), `${name} uses ${fallback}`);
     assert.ok(!text.includes('RUNS_ON_POOL'), `${name} does not mention RUNS_ON_POOL`);
     assert.ok(!text.includes('"ARM64"'), `${name} does not mention "ARM64"`);

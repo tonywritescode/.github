@@ -34,7 +34,7 @@ jobs:
       # the string ubuntu-latest). '' is falsy in expressions, so test for public
       # first: public repos get "ubuntu-latest"; private repos pass '' and take the
       # reusable default (vars.CI_RUNNER).
-      runs_on: ${{ !github.event.repository.private && '"ubuntu-latest"' || '' }}
+      runs_on: ${{ !github.event.repository.private && '"starsling-ubuntu-26.04-2"' || '' }}
     secrets:
       HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
       ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}

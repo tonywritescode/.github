@@ -43,7 +43,7 @@ jobs:
   dispatch:
     name: Launch Cursor agent
     if: vars.CURSOR_AGENT_DISPATCH == 'on'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"') }}
     timeout-minutes: 10
     permissions:
       contents: read

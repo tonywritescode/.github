@@ -40,7 +40,7 @@ on:
   workflow_call:
     inputs:
       runs_on:
-        description: 'Runner (JSON). Empty: vars.CI_RUNNER, then vars.RUNS_ON, then "ubuntu-latest" (GitHub-hosted Linux) for trusted events; "ubuntu-latest" for fork PRs. Both vars are JSON (a quoted label or a list). Must be a Linux runner.'
+        description: 'Runner (JSON). Empty: vars.CI_RUNNER, then vars.RUNS_ON, then "starsling-ubuntu-26.04-2". Fork PRs are skipped. Both vars are JSON (a quoted label or a list). Must be a Linux runner.'
         type: string
         default: ''
       scripts_ref:
@@ -63,7 +63,7 @@ jobs:
   grok-review:
     name: Grok review
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || ((!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RUNNER || vars.RUNS_ON || '"ubuntu-latest"') || '"ubuntu-latest"')) }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.CI_RUNNER || vars.RUNS_ON || '"starsling-ubuntu-26.04-2"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -167,7 +167,7 @@ jobs:
       - name: Refuse non-Linux runners
         if: steps.key.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true' && runner.os != 'Linux'
         run: |
-          echo "::error::The Grok review joins the tailnet, so it needs a Linux runner. Set runs_on to '\"ubuntu-latest\"'."
+          echo "::error::The Grok review joins the tailnet, so it needs a Linux runner. Set runs_on to '\"starsling-ubuntu-26.04-2\"'."
           exit 1
 
       - name: Join the tailnet
