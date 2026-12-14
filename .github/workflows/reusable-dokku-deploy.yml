@@ -59,7 +59,7 @@ jobs:
   deploy:
     name: Deploy
     if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.RUNS_ON || '["self-hosted","tony-mac"]') }}
+    runs-on: ${{ fromJSON(inputs.runs_on != '' && inputs.runs_on || vars.RUNS_ON || '"starsling-ubuntu-26.04-2"') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
     steps:

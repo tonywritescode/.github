@@ -11,9 +11,8 @@
 #         has_prisma: true
 #         has_client: true
 #
-# runs_on defaults to vars.CI_RUNNER (default "ubuntu-latest", GitHub-hosted
-# Linux) for same-repo PRs and pushes, and to ubuntu-latest for fork PRs,
-# so callers rarely need to pass it.
+# runs_on defaults to vars.CI_RUNNER (default "starsling-ubuntu-26.04-2"), so
+# callers rarely need to pass it. Every job is skipped for fork PRs.
 # Set org variable CI_RUNNER to '["self-hosted","tony-mac"]' to run all shared jobs on the Mac.
 # Installs go through actions/npm-ci, which reuses a self-hosted runner's last
 # node_modules when nothing changed (see actions/npm-ci/npm-ci.sh).

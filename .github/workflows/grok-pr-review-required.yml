@@ -4,8 +4,8 @@
 # repository's (org) Hive secret. The xAI key comes from OpenBao, which needs
 # id-token: write.
 #
-# Public repositories cannot use the self-hosted runners, so they run on
-# ubuntu-latest; private repositories use the org default (vars.CI_RUNNER).
+# Public repositories run on the StarSling label starsling-ubuntu-26.04-2;
+# private repositories use the org default (vars.CI_RUNNER).
 # The reusable workflow skips fork and draft PRs (its job-level `if:`; a skipped
 # required job does not block) and exits early when the repository variable
 # GROK_PR_REVIEW_ENABLED=false, so this caller needs no conditions of its own.
@@ -30,10 +30,10 @@ jobs:
     uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
     with:
       # runs_on is JSON: the reusable workflow does runs-on: fromJSON(inputs.runs_on),
-      # so a single label must keep its double quotes ('"ubuntu-latest"' parses to
-      # the string ubuntu-latest). '' is falsy in expressions, so test for public
-      # first: public repos get "ubuntu-latest"; private repos pass '' and take the
-      # reusable default (vars.CI_RUNNER).
+      # so a single label must keep its double quotes ('"starsling-ubuntu-26.04-2"'
+      # parses to the string starsling-ubuntu-26.04-2). '' is falsy in expressions,
+      # so test for public first: public repos get "starsling-ubuntu-26.04-2";
+      # private repos pass '' and take the reusable default (vars.CI_RUNNER).
       runs_on: ${{ !github.event.repository.private && '"starsling-ubuntu-26.04-2"' || '' }}
     secrets:
       HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}

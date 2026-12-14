@@ -17,13 +17,13 @@
 #       uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
 #       secrets: inherit
 #       with:
-#         runs_on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}
+#         runs_on: ${{ vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"' }}
 #
-# Runner: runs_on if given, else vars.CI_RUNNER, then vars.RUNS_ON, then "ubuntu-latest"
-# (fork PRs always get "ubuntu-latest"). Both vars are JSON: a quoted label such as
+# Runner: runs_on if given, else vars.CI_RUNNER, then vars.RUNS_ON, then
+# "starsling-ubuntu-26.04-2" (fork PRs are skipped). Both vars are JSON: a quoted label such as
 # '"starsling-ubuntu-26.04-2"' or a list such as '["self-hosted","linux"]'.
 # Linux runners only: the job joins the tailnet. If the resolved var points at the
-# Mac, pass runs_on: '"ubuntu-latest"' (or another Linux runner).
+# Mac, pass runs_on: '"starsling-ubuntu-26.04-2"' (or another Linux runner).
 #
 # Required secrets (org or repo; passed via secrets: inherit):
 #   HIVE_API_KEY (or ARC_REVIEW_KEY)

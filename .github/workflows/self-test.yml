@@ -1,5 +1,5 @@
-# Checks this repo's own workflows, actions and scripts. This repo is public, so it
-# runs only on GitHub-hosted runners (the self-hosted pool does not serve public repos).
+# Checks this repo's own workflows, actions and scripts. Runs on CI_RUNNER, default
+# StarSling (the StarSling pool serves this public repo); skipped for fork PRs.
 name: Self-test
 
 on:

@@ -68,7 +68,6 @@ test('shared workflows default to vars.CI_RUNNER, falling back to StarSling', ()
   for (const name of [
     'reusable-ci.yml',
     'reusable-node-ci.yml',
-    'reusable-release.yml',
     'reusable-grok-pr-review.yml',
   ]) {
     const text = readFileSync(
@@ -83,6 +82,15 @@ test('shared workflows default to vars.CI_RUNNER, falling back to StarSling', ()
     assert.ok(!text.includes('RUNS_ON_POOL'), `${name} does not mention RUNS_ON_POOL`);
     assert.ok(!text.includes('"ARM64"'), `${name} does not mention "ARM64"`);
   }
+});
+
+test('the release job runs on the literal StarSling label, never a variable', () => {
+  const text = readFileSync(
+    fileURLToPath(new URL('../.github/workflows/reusable-release.yml', import.meta.url)),
+    'utf8',
+  );
+  assert.match(text, /^    runs-on: starsling-ubuntu-26\.04-2$/m);
+  assert.ok(!/^    runs-on:.*vars\./m.test(text), 'release runs-on does not read a variable');
 });
 
 // GitHub Packages: @tonywritescode/* installs with the job's own GITHUB_TOKEN.
