@@ -4,15 +4,17 @@ A stub gh, first on PATH, plays GitHub and records its calls. git runs for real,
 against a local repository that stands in for github.com. No network.
 """
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE / "grok_pr_review_diff.py"
 WORKFLOW = HERE.parents[1] / ".github/workflows/reusable-grok-pr-review.yml"
 sys.path.insert(0, str(HERE))
 import grok_pr_review_diff as diff  # noqa: E402
@@ -76,26 +78,31 @@ class CollectTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def collect(self, cwd=None, head=None, **env):
-        """Run the script as the workflow does, with github.com replaced by self.origin."""
-        proc = subprocess.run(
-            [sys.executable, str(SCRIPT), "--repo", "o/r", "--pr", "7",
-             "--base-sha", self.base, "--head-sha", head or self.head,
-             "--out-dir", str(self.out)],
-            cwd=cwd or self.root, capture_output=True, text=True,
-            env={**os.environ, "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                 "STUB_DIR": str(self.root), "STUB_ORIGIN": str(self.origin),
-                 "GH_TOKEN": TOKEN, "GITHUB_SERVER_URL": "https://github.com",
-                 "GIT_CONFIG_COUNT": "1",
-                 "GIT_CONFIG_KEY_0": f"url.file://{self.root}/github/.insteadOf",
-                 "GIT_CONFIG_VALUE_0": "https://github.com/", **env})
-        self.log = proc.stdout + proc.stderr
+        """Run main() with the workflow's arguments and github.com replaced by self.origin."""
+        argv = [diff.__file__, "--repo", "o/r", "--pr", "7", "--base-sha", self.base,
+                "--head-sha", head or self.head, "--out-dir", str(self.out)]
+        env = {"PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+               "STUB_DIR": str(self.root), "STUB_ORIGIN": str(self.origin),
+               "GH_TOKEN": TOKEN, "GITHUB_SERVER_URL": "https://github.com",
+               "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": f"url.file://{self.root}/github/.insteadOf",
+               "GIT_CONFIG_VALUE_0": "https://github.com/", **env}
+        log = io.StringIO()
+        before = os.getcwd()
+        os.chdir(cwd or self.root)
+        try:
+            with mock.patch.dict(os.environ, env), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(log):
+                code = diff.main()
+        finally:
+            os.chdir(before)
+        self.log = log.getvalue()
         self.calls = (self.root / "calls").read_text()
         # These hold in every case.
         self.assertNotIn(TOKEN, self.log)
-        self.assertNotIn("Traceback", self.log)
         self.assertLessEqual({p.name for p in self.out.iterdir()}, {"pr.diff", "pr-prompt.diff"},
                              "temporary files are removed")
-        return proc.returncode
+        return code
 
     def read(self, name):
         return (self.out / name).read_text(encoding="utf-8")
@@ -153,6 +160,17 @@ class CollectTest(unittest.TestCase):
         (self.out / "pr.diff").write_text("from an earlier job")
         self.assertEqual(self.collect(DIFF_ERROR=TOO_LARGE, COMPARE_REPLY="0" * 39 + "1"), 1)
         self.assert_failed("git fetch failed")
+
+
+class RunTest(unittest.TestCase):
+    def test_a_missing_command_is_a_diff_error(self):
+        with self.assertRaisesRegex(diff.DiffError, "gh pr diff could not run: No such file"):
+            diff.run("gh pr diff", "no-such-command-here", cwd=HERE)
+
+    def test_a_stalled_command_is_a_diff_error(self):
+        with mock.patch.object(diff, "TIMEOUT", 0.2), \
+                self.assertRaisesRegex(diff.DiffError, "git fetch timed out"):
+            diff.run("git fetch", "sleep", "5", cwd=HERE)
 
 
 class WorkflowTest(unittest.TestCase):
