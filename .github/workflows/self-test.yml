@@ -108,7 +108,7 @@ jobs:
         run: node --test scripts/cursor-dispatch.test.mjs
       - name: npm-ci action
         run: bash actions/npm-ci/test.sh
-      - name: Grok review reuse
+      - name: Grok review diff and reuse
         run: python3 -m unittest discover -s scripts/grok-pr-review -p 'test_*.py' -v
       - name: Grok review key from OpenBao
         run: bash scripts/grok-pr-review/test_bao_xai_key.sh

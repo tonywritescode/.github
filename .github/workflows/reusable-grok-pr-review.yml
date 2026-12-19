@@ -126,24 +126,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Step-scoped, like "Publish review and gate", which sets its own PR_NUMBER.
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         # Every file lives in RUNNER_TEMP (per job). A shared temp dir let
         # concurrent reviews on one self-hosted machine read each other's files.
         run: |
           set -euo pipefail
-          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/pr.diff"
+          # Falls back to git when GitHub refuses the diff of a large PR (HTTP 406).
+          # Writes pr.diff (whole) and pr-prompt.diff (cut to fit the model prompt).
+          python3 _tony_grok_review/scripts/grok-pr-review/grok_pr_review_diff.py \
+            --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" \
+            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --out-dir "$RUNNER_TEMP"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
             --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed-files.txt"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          tmp = Path(os.environ['RUNNER_TEMP'])
-          raw = (tmp / 'pr.diff').read_text(errors='replace')
-          limit = 180_000
-          out = raw if len(raw) <= limit else raw[:limit] + "\n\n…[diff truncated for model prompt]…\n"
-          (tmp / 'pr-prompt.diff').write_text(out)
-          files = [ln for ln in (tmp / 'changed-files.txt').read_text().splitlines() if ln.strip()]
-          print(f'diff_bytes={len(raw)} prompt_bytes={len(out)} files={len(files)}')
-          PY
+          echo "files=$(wc -l < "$RUNNER_TEMP/changed-files.txt")"
 
       - name: Reuse the last review of the same changes
         id: reuse
