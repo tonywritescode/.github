@@ -68,16 +68,12 @@ test('shared workflows default to vars.CI_RUNNER, falling back to StarSling', ()
   for (const name of [
     'reusable-ci.yml',
     'reusable-node-ci.yml',
-    'reusable-grok-pr-review.yml',
   ]) {
     const text = readFileSync(
       fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)),
       'utf8',
     );
-    const fallback =
-      name === 'reusable-grok-pr-review.yml'
-        ? `vars.CI_RUNNER || vars.RUNS_ON || '"starsling-ubuntu-26.04-2"'`
-        : `vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"'`;
+    const fallback = `vars.CI_RUNNER || '"starsling-ubuntu-26.04-2"'`;
     assert.ok(text.includes(fallback), `${name} uses ${fallback}`);
     assert.ok(!text.includes('RUNS_ON_POOL'), `${name} does not mention RUNS_ON_POOL`);
     assert.ok(!text.includes('"ARM64"'), `${name} does not mention "ARM64"`);
@@ -329,7 +325,7 @@ test('reusable-ci.yml: the token appears only on the two root installs, never pr
 const reusable = readdirSync(fileURLToPath(workflowsDir)).filter((f) => /^reusable-.*\.ya?ml$/.test(f));
 
 test('every actions/checkout in the reusable workflows sets persist-credentials: false', () => {
-  assert.ok(reusable.length >= 6, 'found the reusable workflows');
+  assert.ok(reusable.length >= 5, 'found the reusable workflows');
   let count = 0;
   for (const name of reusable) {
     const text = readWorkflow(name);
@@ -339,7 +335,7 @@ test('every actions/checkout in the reusable workflows sets persist-credentials:
       assert.match(chunk, /^\s*persist-credentials:\s*false\s*$/m, `${name}: checkout keeps the token out of .git/config`);
     }
   }
-  assert.ok(count >= 8, `checked ${count} checkouts`);
+  assert.ok(count >= 7, `checked ${count} checkouts`);
 });
 
 test('reusable-python-ci.yml asks only for contents: read', () => {

@@ -2,112 +2,11 @@
 
 Shared GitHub Actions workflows for the **tonywritescode** organization.
 
-## `reusable-grok-pr-review.yml`
-
-Hive-backed Grok review gate for pull requests.
-
-**Required org-wide.** `grok-pr-review-required.yml` calls it on every pull request,
-and the org ruleset "Default branch protection" requires that workflow on every
-repository's default branch. Repositories need no caller of their own; the per-repo
-caller below is only for a repository outside that ruleset. To switch the gate off in
-one repository, set its Actions variable `GROK_PR_REVIEW_ENABLED=false`.
-
-**Unchanged PRs are not reviewed twice.** Before calling Grok, the job fingerprints
-the PR's own changes: added, removed and context lines, file names, and the
-function named in each hunk header, but not line numbers or blob ids. Moving the
-same lines elsewhere, or a base change right next to them, gets a fresh review. If the last review of this PR, recorded in the
-`grok-review-result` artifact of an earlier run of the same workflow, has the same
-fingerprint, the job reuses its result: pass when it was clean, fail with a link
-when it reported bugs. Merging the base branch in, an empty commit or a rebase
-therefore costs no xAI call. **Re-run** the check to make Grok look again (any run
-attempt after the first is always a fresh review).
-
-1. Fetches bounded graph context from `https://hive.tony.codes/api/review-context`
-2. Sends that JSON + the PR diff to Grok
-3. Posts a PR COMMENT review
-4. **Fails the check** when Grok reports bugs
-
-### Caller (add to each repo)
-
-```yaml
-# .github/workflows/grok-pr-review.yml
-name: Grok PR review
-
-on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
-
-concurrency:
-  group: grok-review-${{ github.repository }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-  pull-requests: write
-  actions: read
-  id-token: write
-
-jobs:
-  grok-review:
-    uses: tonywritescode/.github/.github/workflows/reusable-grok-pr-review.yml@main
-    secrets: inherit
-```
-
-See `examples/grok-pr-review.yml` for a ready-to-copy file.
-
-### xAI key (OpenBao)
-
-There is no `XAI_API_KEY` secret. The job joins the tailnet as `tag:ci-review` and
-reads the key from OpenBao, using its GitHub OIDC token for both logins, so the caller
-must grant `id-token: write`. It needs a Linux runner. Callers that still pass
-`XAI_API_KEY` or `GROK_API_KEY` by name must drop them: GitHub rejects undeclared secrets.
-
-### Secrets (org-level recommended)
-
-| Secret | Purpose |
-|---|---|
-| `HIVE_API_KEY` (or `ARC_REVIEW_KEY`) | Company-scoped Hive key (`Bearer arc_…`) |
-
-Set this as an **organization secret** with visibility **All repositories** (or explicitly include each consumer).
-
-Callers should pass secrets by name (not only `secrets: inherit`) so named `workflow_call` secrets are populated:
-
-```yaml
-secrets:
-  HIVE_API_KEY: ${{ secrets.HIVE_API_KEY }}
-  ARC_REVIEW_KEY: ${{ secrets.ARC_REVIEW_KEY }}
-```
-
-### Optional repository variables
-
-| Variable | Effect |
-|---|---|
-| `GROK_PR_REVIEW_ENABLED=false` | Skip the gate |
-| `GROK_PR_REVIEW_ALLOW_WITHOUT_HIVE=true` | Emergency bypass if Hive is down |
-| `RUNS_ON` | Override runner JSON (e.g. `'"ubuntu-latest"'`) |
-| `GROK_REVIEW_MODEL` | xAI model id (default `grok-4-fast-reasoning`). Each review comment shows the exact cost xAI reported (`usage.cost_in_usd_ticks`) and the token counts. |
-
-### Inputs
-
-| Input | Default | Meaning |
-|---|---|---|
-| `runs_on` | _(empty)_ | JSON `runs-on` value; see [Runners](#runners) |
-| `scripts_ref` | `main` | Ref of this repo for the review scripts. A new review fails unless it is `main` |
-| `hive_repository` | _(empty)_ | Hive scope override when GitHub owner ≠ indexed owner (e.g. `tonycodes/gitdocs`) |
-
 ## Access
 
-Repositories that call this reusable workflow must allow it under  
+Repositories that call these reusable workflows must allow it under  
 **Settings → Actions → General → Access** on `tonywritescode/.github`  
 (set to “Accessible from repositories in the `tonywritescode` organization”).
-
-### Hive indexing during the org move
-
-If `GITHUB_REPOSITORY` is `tonywritescode/<name>` and Hive still indexes
-`tonycodes/<name>`, the script tries that fallback automatically. You can also
-set `with.hive_repository` explicitly. Index the repo under the new owner in Hive
-when the move is permanent.
 
 ## Available Workflows
 
@@ -162,14 +61,9 @@ Every reusable workflow takes `runs_on` (JSON). Left empty, it resolves to:
 So callers normally pass nothing. Pass `runs_on` only to override, for example
 `'"ubuntu-latest"'`.
 
-The shared CI jobs (`reusable-ci`, `reusable-node-ci`, `reusable-release`,
-`reusable-grok-pr-review`) use `vars.CI_RUNNER` instead of `vars.RUNS_ON`, falling
-back to `"ubuntu-latest"` (GitHub-hosted Linux) when it is unset. Set the org
-variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them to the Mac, except
-`reusable-grok-pr-review`, which fails there: pass it `runs_on: '"ubuntu-latest"'`.
-When `CI_RUNNER` is unset, `reusable-grok-pr-review` falls back to `vars.RUNS_ON`
-before `"ubuntu-latest"`, so that `RUNS_ON` must name a Linux runner; a repo whose
-`RUNS_ON` is the Mac still needs a Linux `CI_RUNNER` or a `runs_on` override.
+The shared CI jobs (`reusable-ci`, `reusable-node-ci`, `reusable-release`) use
+`vars.CI_RUNNER` instead of `vars.RUNS_ON`, falling back to `"ubuntu-latest"` (GitHub-hosted Linux) when it is unset. Set the org
+variable `CI_RUNNER` to `'["self-hosted","tony-mac"]'` to move them to the Mac.
 `reusable-dokku-deploy` and `reusable-python-ci` still use `vars.RUNS_ON` (the Mac).
 
 ## Pinning
